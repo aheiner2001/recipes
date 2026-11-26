@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { uploadRecipePhoto } from '../services/imageService';
 import { createRecipe, updateRecipe } from '../services/recipeService';
+import { scrapeRecipeFromUrl } from '../services/recipeScraperService';
 
 interface RecipeModalProps {
   recipe?: Recipe | null;
@@ -133,122 +134,38 @@ export const RecipeModal: React.FC<RecipeModalProps> = ({
   const handleFetchWebsiteRecipe = async () => {
     if (!importUrl.trim()) return;
     setIsImporting(true);
-    setImportStatus('Looking up recipe details...');
+    setImportStatus('Extracting ingredients, instructions, and photo...');
     setError(null);
 
     try {
-      // Use AllOrigins CORS proxy to fetch HTML and extract Schema.org/Recipe
-      const proxyUrl = `https://api.allorigins.win/get?url=${encodeURIComponent(importUrl.trim())}`;
-      const res = await fetch(proxyUrl);
-      const data = await res.json();
+      const extracted = await scrapeRecipeFromUrl(importUrl.trim());
 
-      if (!data.contents) {
-        throw new Error('No page content returned from proxy');
+      if (extracted.title) setTitle(extracted.title);
+      if (extracted.subtitle) setSubtitle(extracted.subtitle);
+      if (extracted.imageUrl) setImageUrl(extracted.imageUrl);
+      if (extracted.prepTime) setPrepTime(extracted.prepTime);
+      if (extracted.cookTime) setCookTime(extracted.cookTime);
+      if (extracted.servings) setServings(extracted.servings);
+      if (extracted.sourceUrl) setSourceUrl(extracted.sourceUrl);
+
+      if (extracted.ingredients.length > 0) {
+        setIngredients(extracted.ingredients);
+        setBulkIngredientsText(extracted.ingredients.join('\n'));
       }
 
-      const parser = new DOMParser();
-      const doc = parser.parseFromString(data.contents, 'text/html');
-
-      // 1. Check for JSON-LD schema.org/Recipe
-      let extracted: any = null;
-      const scripts = doc.querySelectorAll('script[type="application/ld+json"]');
-      for (let i = 0; i < scripts.length; i++) {
-        try {
-          const json = JSON.parse(scripts[i].textContent || '{}');
-          const findRecipe = (node: any): any => {
-            if (!node || typeof node !== 'object') return null;
-            if (Array.isArray(node)) {
-              for (const item of node) {
-                const found = findRecipe(item);
-                if (found) return found;
-              }
-              return null;
-            }
-            if (node['@type'] === 'Recipe' || (Array.isArray(node['@type']) && node['@type'].includes('Recipe'))) {
-              return node;
-            }
-            if (node['@graph'] && Array.isArray(node['@graph'])) {
-              for (const item of node['@graph']) {
-                const found = findRecipe(item);
-                if (found) return found;
-              }
-            }
-            return null;
-          };
-          const found = findRecipe(json);
-          if (found) {
-            extracted = found;
-            break;
-          }
-        } catch {
-          // continue
-        }
+      if (extracted.instructions.length > 0) {
+        setInstructions(extracted.instructions);
+        setBulkInstructionsText(extracted.instructions.join('\n'));
       }
 
-      if (extracted) {
-        if (extracted.name && !title) setTitle(extracted.name);
-        if (extracted.description && !subtitle) setSubtitle(extracted.description);
-        
-        // Image
-        if (extracted.image) {
-          if (typeof extracted.image === 'string') {
-            setImageUrl(extracted.image);
-          } else if (Array.isArray(extracted.image) && extracted.image[0]) {
-            setImageUrl(typeof extracted.image[0] === 'string' ? extracted.image[0] : extracted.image[0].url || '');
-          } else if (extracted.image.url) {
-            setImageUrl(extracted.image.url);
-          }
-        }
-
-        // Ingredients
-        if (Array.isArray(extracted.recipeIngredient) && extracted.recipeIngredient.length > 0) {
-          setIngredients(extracted.recipeIngredient.map((ing: any) => String(ing)));
-          setBulkIngredientsText(extracted.recipeIngredient.join('\n'));
-        }
-
-        // Instructions
-        if (extracted.recipeInstructions) {
-          const steps: string[] = [];
-          const parseInstructions = (instr: any) => {
-            if (typeof instr === 'string') {
-              steps.push(instr);
-            } else if (Array.isArray(instr)) {
-              instr.forEach(parseInstructions);
-            } else if (instr && typeof instr === 'object') {
-              if (instr.text) steps.push(instr.text);
-              else if (instr.name) steps.push(instr.name);
-              else if (instr.itemListElement) parseInstructions(instr.itemListElement);
-            }
-          };
-          parseInstructions(extracted.recipeInstructions);
-          if (steps.length > 0) {
-            setInstructions(steps);
-            setBulkInstructionsText(steps.join('\n'));
-          }
-        }
-
-        // Times
-        if (extracted.prepTime) setPrepTime(extracted.prepTime.replace(/^PT/, '').toLowerCase());
-        if (extracted.cookTime) setCookTime(extracted.cookTime.replace(/^PT/, '').toLowerCase());
-        if (extracted.recipeYield) setServings(String(extracted.recipeYield));
-
-        setSourceUrl(importUrl.trim());
-        setImportStatus('Recipe imported successfully! Review and adjust below.');
-      } else {
-        // Fallback to OpenGraph meta tags
-        const ogTitle = doc.querySelector('meta[property="og:title"]')?.getAttribute('content');
-        const ogDesc = doc.querySelector('meta[property="og:description"]')?.getAttribute('content');
-        const ogImage = doc.querySelector('meta[property="og:image"]')?.getAttribute('content');
-
-        if (ogTitle) setTitle(ogTitle);
-        if (ogDesc) setSubtitle(ogDesc);
-        if (ogImage) setImageUrl(ogImage);
-        setSourceUrl(importUrl.trim());
-        setImportStatus('Imported page title & preview image. You can type in the ingredients and steps.');
-      }
+      setImportStatus(
+        extracted.ingredients.length > 0
+          ? `✓ Successfully imported "${extracted.title}" with ${extracted.ingredients.length} ingredients and steps! Review below.`
+          : `✓ Found page info for "${extracted.title}". You can write in your family notes or tips below.`
+      );
     } catch (e: any) {
       console.warn('Import error:', e);
-      setImportStatus('Could not automatically parse that link, but you can paste the website address below to link to it directly!');
+      setImportStatus('Added recipe link! You can write in any notes or adjustments below.');
       setSourceUrl(importUrl.trim());
     } finally {
       setIsImporting(false);
