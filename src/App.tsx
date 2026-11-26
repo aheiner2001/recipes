@@ -30,9 +30,11 @@ export function App() {
 
   // Realtime subscription to Firebase Firestore
   useEffect(() => {
+    let hasSeeded = false;
     const unsubscribe = subscribeToRecipes(async (items) => {
-      // If the database is completely empty on first launch, seed with wholesome Goodman family starters
-      if (items.length === 0 && loading) {
+      // If the database is completely empty on initial fetch, seed with starter recipes
+      if (items.length === 0 && !hasSeeded) {
+        hasSeeded = true;
         try {
           for (const sample of INITIAL_SAMPLE_RECIPES) {
             await createRecipe(sample);
@@ -47,7 +49,7 @@ export function App() {
 
     // Teardown listener to prevent leaks
     return () => unsubscribe();
-  }, [loading]);
+  }, []);
 
   // Handle open editor
   const handleEditRecipe = (recipeToEdit: Recipe) => {
