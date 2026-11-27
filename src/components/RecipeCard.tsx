@@ -1,6 +1,6 @@
 import React from 'react';
 import { Recipe } from '../types/recipe';
-import { Clock, Users, Heart, ExternalLink, Bookmark } from 'lucide-react';
+import { Clock, Users, Heart, ExternalLink, Globe } from 'lucide-react';
 
 interface RecipeCardProps {
   recipe: Recipe;
@@ -13,7 +13,6 @@ export const RecipeCard: React.FC<RecipeCardProps> = ({
   onSelect,
   onToggleFavorite,
 }) => {
-  // Category badge colors
   const getCategoryBadgeClass = (category: Recipe['category']) => {
     switch (category) {
       case 'Dinners':
@@ -31,9 +30,23 @@ export const RecipeCard: React.FC<RecipeCardProps> = ({
     }
   };
 
+  const isLinkRecipe = recipe.sourceType === 'url' && !!recipe.sourceUrl;
+
+  const handleCardClick = (e: React.MouseEvent) => {
+    // Open detail modal which shows full preview and direct launch button
+    onSelect(recipe);
+  };
+
+  const handleDirectLinkClick = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (recipe.sourceUrl) {
+      window.open(recipe.sourceUrl, '_blank', 'noopener,noreferrer');
+    }
+  };
+
   return (
     <div
-      onClick={() => onSelect(recipe)}
+      onClick={handleCardClick}
       className="group relative bg-white rounded-3xl border border-warmgray-200/80 shadow-soft hover:shadow-lift transition-smooth cursor-pointer overflow-hidden flex flex-col flex-1"
     >
       {/* Recipe Photo / Fallback banner */}
@@ -45,6 +58,13 @@ export const RecipeCard: React.FC<RecipeCardProps> = ({
             className="w-full h-full object-cover group-hover:scale-105 transition-smooth duration-300"
             loading="lazy"
           />
+        ) : isLinkRecipe ? (
+          <div className="w-full h-full flex flex-col items-center justify-center p-6 text-center bg-gradient-to-br from-cream-100 to-terracotta-100/70">
+            <Globe className="w-12 h-12 text-terracotta-500 mb-2" />
+            <span className="text-xs font-semibold text-terracotta-800">
+              {recipe.contributorName || 'Website Bookmark'}
+            </span>
+          </div>
         ) : (
           <div className="w-full h-full flex flex-col items-center justify-center p-6 text-center bg-gradient-to-br from-cream-100 to-cream-200">
             <span className="text-4xl mb-2 select-none">🍳</span>
@@ -57,7 +77,7 @@ export const RecipeCard: React.FC<RecipeCardProps> = ({
         {/* Favorite Heart Button */}
         <button
           onClick={(e) => onToggleFavorite(e, recipe)}
-          className={`absolute top-3 right-3 p-2.5 rounded-full backdrop-blur-md shadow-soft transition-smooth ${
+          className={`absolute top-3 right-3 p-2.5 rounded-full backdrop-blur-md shadow-soft transition-smooth z-10 ${
             recipe.isFavorite
               ? 'bg-berry-500 text-white scale-110'
               : 'bg-white/80 text-warmgray-600 hover:text-berry-500 hover:bg-white'
@@ -78,13 +98,17 @@ export const RecipeCard: React.FC<RecipeCardProps> = ({
           </span>
         </div>
 
-        {/* URL source badge if imported */}
-        {recipe.sourceType === 'url' && (
+        {/* Direct Link Tag if web bookmark */}
+        {isLinkRecipe && (
           <div className="absolute top-3 left-3">
-            <span className="px-2.5 py-1 rounded-full text-xs font-medium bg-warmgray-900/70 text-white backdrop-blur-sm flex items-center space-x-1">
-              <ExternalLink className="w-3 h-3" />
-              <span>Web link</span>
-            </span>
+            <button
+              onClick={handleDirectLinkClick}
+              className="px-2.5 py-1.5 rounded-full text-xs font-semibold bg-terracotta-600/90 hover:bg-terracotta-700 text-white backdrop-blur-sm flex items-center space-x-1.5 shadow-soft transition-smooth"
+              title="Open website directly"
+            >
+              <ExternalLink className="w-3.5 h-3.5" />
+              <span>Visit Site</span>
+            </button>
           </div>
         )}
       </div>
@@ -124,11 +148,17 @@ export const RecipeCard: React.FC<RecipeCardProps> = ({
                 <span>{recipe.servings}</span>
               </span>
             )}
+            {isLinkRecipe && !recipe.prepTime && (
+              <span className="text-terracotta-600 font-medium flex items-center space-x-1">
+                <Globe className="w-3.5 h-3.5" />
+                <span>Online Recipe</span>
+              </span>
+            )}
           </div>
 
           {recipe.contributorName && (
             <span className="text-warmgray-600 italic">
-              by {recipe.contributorName}
+              {recipe.contributorName}
             </span>
           )}
         </div>
