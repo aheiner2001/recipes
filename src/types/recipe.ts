@@ -1,3 +1,31 @@
+export interface RecipeTip {
+  id: string;
+  author: string;
+  text: string;
+  createdAt: number;
+}
+
+export interface DiscussionPost {
+  id?: string;
+  author: string;
+  text: string;
+  recipeId?: string;
+  recipeTitle?: string;
+  createdAt: number;
+}
+
+export interface CookingTip {
+  id?: string;
+  author: string;
+  text: string;
+  method?: string;
+  food?: string;
+  tempTime?: string;
+  linkedRecipeId?: string;
+  linkedRecipeTitle?: string;
+  createdAt: number;
+}
+
 export interface Recipe {
   id?: string;
   title: string;
@@ -9,13 +37,15 @@ export interface Recipe {
   sourceType: 'manual' | 'url' | 'photo_note';
   sourceUrl?: string;
   imageUrl?: string;
-  storyNote?: string; // Family memory or note e.g. "Grandma's recipe from 1978"
-  contributorName?: string; // e.g. "Mom & Dad"
+  storyNote?: string; // Author's note
+  contributorName?: string; // e.g. "Aaron"
+  tips?: RecipeTip[]; // Community tips & variations
   ingredients: string[];
   instructions: string[];
   createdAt: number;
   updatedAt: number;
   isFavorite?: boolean;
+  madeCount?: number;
 }
 
 export const RECIPE_CATEGORIES = [

@@ -2,10 +2,19 @@
 @tailwind components;
 @tailwind utilities;
 
+:root {
+  --deep-space-blue: #07263c;
+  --pale-sky: #becfd7;
+  --alabaster-grey: #d6d7d8;
+  --warm-terracotta: #c85a3a;
+  --warm-sand: #f9f6f0;
+  --white: #ffffff;
+}
+
 @layer base {
   body {
-    background-color: #FAF7F2;
-    color: #38332E;
+    background-color: #ffffff;
+    color: #07263c;
     font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
   }
 

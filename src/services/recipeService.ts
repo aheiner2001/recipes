@@ -6,84 +6,164 @@ import {
   deleteDoc,
   onSnapshot,
   query,
-  orderBy
+  orderBy,
+  arrayUnion,
+  increment,
+  Unsubscribe
 } from 'firebase/firestore';
 import { db } from '../firebase';
-import { Recipe } from '../types/recipe';
-
-const RECIPES_COLLECTION = 'recipes';
+import { Recipe, RecipeTip, DiscussionPost, CookingTip } from '../types/recipe';
 
 /**
- * Listen to recipes in realtime.
- * Always returns an unsubscribe function to satisfy teardown requirements.
+ * Generic Firestore collection base class encapsulating realtime subscriptions
+ * and document creation without leaking SDK details to UI components.
  */
-export function subscribeToRecipes(callback: (recipes: Recipe[]) => void) {
-  const q = query(
-    collection(db, RECIPES_COLLECTION),
-    orderBy('createdAt', 'desc')
-  );
+abstract class FirestoreCollectionService<T extends { id?: string }> {
+  protected readonly collectionName: string;
 
-  return onSnapshot(
-    q,
-    (snapshot) => {
-      const items: Recipe[] = [];
-      snapshot.forEach((docSnap) => {
-        items.push({
-          id: docSnap.id,
-          ...(docSnap.data() as Omit<Recipe, 'id'>),
+  constructor(collectionName: string) {
+    this.collectionName = collectionName;
+  }
+
+  subscribe(callback: (items: T[]) => void): Unsubscribe {
+    const q = query(collection(db, this.collectionName), orderBy('createdAt', 'desc'));
+    return onSnapshot(
+      q,
+      (snapshot) => {
+        const items: T[] = [];
+        snapshot.forEach((docSnap) => {
+          items.push({ id: docSnap.id, ...(docSnap.data() as Omit<T, 'id'>) } as T);
         });
-      });
-      callback(items);
-    },
-    (error) => {
-      console.error('Error fetching recipes realtime:', error);
-      callback([]);
+        callback(items);
+      },
+      (error) => {
+        console.error(`Firestore listener error (${this.collectionName}):`, error);
+        callback([]);
+      }
+    );
+  }
+
+  protected async createDocument(data: Record<string, unknown>): Promise<string> {
+    const docRef = await addDoc(collection(db, this.collectionName), data);
+    return docRef.id;
+  }
+}
+
+export class RecipeRepository extends FirestoreCollectionService<Recipe> {
+  constructor() {
+    super('recipes');
+  }
+
+  async create(recipe: Omit<Recipe, 'id' | 'createdAt' | 'updatedAt'>): Promise<string> {
+    const now = Date.now();
+    return this.createDocument({
+      ...recipe,
+      createdAt: now,
+      updatedAt: now,
+      isFavorite: recipe.isFavorite || false,
+    });
+  }
+
+  async update(id: string, updates: Partial<Recipe>): Promise<void> {
+    await updateDoc(doc(db, this.collectionName, id), {
+      ...updates,
+      updatedAt: Date.now(),
+    });
+  }
+
+  async delete(id: string): Promise<void> {
+    await deleteDoc(doc(db, this.collectionName, id));
+  }
+
+  async toggleFavorite(recipe: Recipe): Promise<void> {
+    if (!recipe.id) return;
+    await this.update(recipe.id, { isFavorite: !recipe.isFavorite });
+  }
+
+  async addTip(recipeId: string, tip: RecipeTip): Promise<void> {
+    await updateDoc(doc(db, this.collectionName, recipeId), {
+      tips: arrayUnion(tip),
+      updatedAt: Date.now(),
+    });
+  }
+
+  async incrementMadeCount(recipeId: string): Promise<void> {
+    await updateDoc(doc(db, this.collectionName, recipeId), {
+      madeCount: increment(1),
+      updatedAt: Date.now(),
+    });
+  }
+}
+
+export class DiscussionService extends FirestoreCollectionService<DiscussionPost> {
+  constructor() {
+    super('discussion');
+  }
+
+  async postMessage(post: Omit<DiscussionPost, 'id'>): Promise<string> {
+    return this.createDocument({ ...post, createdAt: Date.now() });
+  }
+
+  async deleteMessage(id: string): Promise<void> {
+    await deleteDoc(doc(db, this.collectionName, id));
+  }
+}
+
+export class CookingTipService extends FirestoreCollectionService<CookingTip> {
+  constructor() {
+    super('cooking_tips');
+  }
+
+  async addTip(tip: Omit<CookingTip, 'id'>): Promise<string> {
+    return this.createDocument({ ...tip, createdAt: Date.now() });
+  }
+}
+
+export class AuthorPreferences {
+  private readonly storageKey = 'cookbook_saved_authors';
+  private readonly maxNames = 8;
+
+  getSavedNames(): string[] {
+    try {
+      const raw = localStorage.getItem(this.storageKey);
+      return raw ? JSON.parse(raw) : [];
+    } catch {
+      return [];
     }
-  );
+  }
+
+  saveName(name: string): string[] {
+    const trimmed = name.trim();
+    if (!trimmed) return this.getSavedNames();
+    const existing = this.getSavedNames().filter((n) => n.toLowerCase() !== trimmed.toLowerCase());
+    const updated = [trimmed, ...existing].slice(0, this.maxNames);
+    try {
+      localStorage.setItem(this.storageKey, JSON.stringify(updated));
+    } catch {}
+    return updated;
+  }
 }
 
-/**
- * Add a new recipe to Firestore.
- */
-export async function createRecipe(recipe: Omit<Recipe, 'id' | 'createdAt' | 'updatedAt'>): Promise<string> {
-  const now = Date.now();
-  const cleanRecipe = {
-    ...recipe,
-    createdAt: now,
-    updatedAt: now,
-    isFavorite: recipe.isFavorite || false,
-  };
-  const docRef = await addDoc(collection(db, RECIPES_COLLECTION), cleanRecipe);
-  return docRef.id;
-}
+export const recipeRepository = new RecipeRepository();
+export const discussionService = new DiscussionService();
+export const cookingTipService = new CookingTipService();
+export const authorPreferences = new AuthorPreferences();
 
-/**
- * Update an existing recipe.
- */
-export async function updateRecipe(id: string, updates: Partial<Recipe>): Promise<void> {
-  const docRef = doc(db, RECIPES_COLLECTION, id);
-  await updateDoc(docRef, {
-    ...updates,
-    updatedAt: Date.now(),
-  });
-}
+// Clean function exports delegating to the singleton services
+export const subscribeToRecipes = (cb: (recipes: Recipe[]) => void) => recipeRepository.subscribe(cb);
+export const createRecipe = (r: Omit<Recipe, 'id' | 'createdAt' | 'updatedAt'>) => recipeRepository.create(r);
+export const updateRecipe = (id: string, updates: Partial<Recipe>) => recipeRepository.update(id, updates);
+export const deleteRecipe = (id: string) => recipeRepository.delete(id);
+export const toggleFavorite = (r: Recipe) => recipeRepository.toggleFavorite(r);
+export const addRecipeTip = (id: string, tip: RecipeTip) => recipeRepository.addTip(id, tip);
+export const incrementMadeCount = (id: string) => recipeRepository.incrementMadeCount(id);
 
-/**
- * Delete a recipe.
- */
-export async function deleteRecipe(id: string): Promise<void> {
-  const docRef = doc(db, RECIPES_COLLECTION, id);
-  await deleteDoc(docRef);
-}
+export const subscribeToDiscussion = (cb: (posts: DiscussionPost[]) => void) => discussionService.subscribe(cb);
+export const addDiscussionPost = (post: Omit<DiscussionPost, 'id'>) => discussionService.postMessage(post);
+export const deleteDiscussionPost = (id: string) => discussionService.deleteMessage(id);
 
-/**
- * Toggle favorite recipe.
- */
-export async function toggleFavorite(recipe: Recipe): Promise<void> {
-  if (!recipe.id) return;
-  const docRef = doc(db, RECIPES_COLLECTION, recipe.id);
-  await updateDoc(docRef, {
-    isFavorite: !recipe.isFavorite,
-    updatedAt: Date.now(),
-  });
-}
+export const subscribeToCookingTips = (cb: (tips: CookingTip[]) => void) => cookingTipService.subscribe(cb);
+export const addCookingTip = (tip: Omit<CookingTip, 'id'>) => cookingTipService.addTip(tip);
+
+export const getSavedAuthorNames = () => authorPreferences.getSavedNames();
+export const saveAuthorName = (name: string) => authorPreferences.saveName(name);
