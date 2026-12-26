@@ -4,6 +4,7 @@ import {
   addDoc,
   updateDoc,
   deleteDoc,
+  deleteField,
   onSnapshot,
   query,
   orderBy,
@@ -12,7 +13,7 @@ import {
   Unsubscribe
 } from 'firebase/firestore';
 import { db } from '../firebase';
-import { Recipe, RecipeTip, DiscussionPost, CookingTip } from '../types/recipe';
+import { Recipe, RecipeTip, DiscussionPost, CookingTip, MealReview } from '../types/recipe';
 
 /**
  * Generic Firestore collection base class encapsulating realtime subscriptions
@@ -93,6 +94,13 @@ export class RecipeRepository extends FirestoreCollectionService<Recipe> {
       updatedAt: Date.now(),
     });
   }
+
+  async saveReview(id: string, review: MealReview | null): Promise<void> {
+    await updateDoc(doc(db, this.collectionName, id), {
+      review: review ?? deleteField(),
+      updatedAt: Date.now(),
+    });
+  }
 }
 
 export class DiscussionService extends FirestoreCollectionService<DiscussionPost> {
@@ -157,6 +165,7 @@ export const deleteRecipe = (id: string) => recipeRepository.delete(id);
 export const toggleFavorite = (r: Recipe) => recipeRepository.toggleFavorite(r);
 export const addRecipeTip = (id: string, tip: RecipeTip) => recipeRepository.addTip(id, tip);
 export const incrementMadeCount = (id: string) => recipeRepository.incrementMadeCount(id);
+export const saveRecipeReview = (id: string, review: MealReview | null) => recipeRepository.saveReview(id, review);
 
 export const subscribeToDiscussion = (cb: (posts: DiscussionPost[]) => void) => discussionService.subscribe(cb);
 export const addDiscussionPost = (post: Omit<DiscussionPost, 'id'>) => discussionService.postMessage(post);

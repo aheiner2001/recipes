@@ -31,11 +31,12 @@ import {
 } from 'lucide-react';
 
 export function App() {
- const [recipes, setRecipes] = useState<Recipe[]>([]);
- const [loading, setLoading] = useState(true);
- const [selectedCategory, setSelectedCategory] = useState<string>('All Recipes');
- const [searchQuery, setSearchQuery] = useState('');
- const [onlyFavorites, setOnlyFavorites] = useState(false);
+  const [recipes, setRecipes] = useState<Recipe[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [selectedCategory, setSelectedCategory] = useState<string>('All Recipes');
+  const [reviewFilter, setReviewFilter] = useState<'all' | 'cheap-easy' | 'quick' | 'takes-time'>('all');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [onlyFavorites, setOnlyFavorites] = useState(false);
 
  // Modals state
  const [isAddEditModalOpen, setIsAddEditModalOpen] = useState(false);
@@ -188,11 +189,19 @@ export function App() {
  const filteredRecipes = recipes.filter((r) => {
  if (onlyFavorites && !r.isFavorite) return false;
 
- if (selectedCategory === 'Family Favorites' && !r.isFavorite) {
- return false;
- } else if (selectedCategory !== 'All Recipes' && selectedCategory !== 'Family Favorites') {
- if (r.category !== selectedCategory) return false;
- }
+    if (selectedCategory === 'Family Favorites' && !r.isFavorite) {
+      return false;
+    } else if (selectedCategory !== 'All Recipes' && selectedCategory !== 'Family Favorites') {
+      if (r.category !== selectedCategory) return false;
+    }
+
+    if (reviewFilter === 'cheap-easy') {
+      if (!r.review || r.review.ease < 4 || r.review.price < 4) return false;
+    } else if (reviewFilter === 'quick') {
+      if (!r.review || r.review.time < 4) return false;
+    } else if (reviewFilter === 'takes-time') {
+      if (!r.review || r.review.time > 2) return false;
+    }
 
  if (searchQuery.trim()) {
  const q = searchQuery.toLowerCase();
@@ -326,9 +335,33 @@ export function App() {
  );
  })}
 
- <div className="h-6 w-px bg-[#07263c]/20 shrink-0 mx-1" />
+        <div className="h-6 w-px bg-[#07263c]/20 shrink-0 mx-1" />
 
- {/* Quick Favorites Pill */}
+        {/* Optional Meal Review Filters */}
+        {[
+          { id: 'cheap-easy', label: 'Cheap & Easy' },
+          { id: 'quick', label: 'Quick' },
+          { id: 'takes-time', label: 'Takes Time' },
+        ].map((f) => {
+          const active = reviewFilter === f.id;
+          return (
+            <button
+              key={f.id}
+              onClick={() => setReviewFilter(active ? 'all' : (f.id as typeof reviewFilter))}
+              className={`px-3 py-2 rounded-xl border text-xs font-semibold whitespace-nowrap transition-smooth shrink-0 ${
+                active
+                  ? 'bg-[#1b4332] text-white border-[#1b4332]'
+                  : 'bg-[#f9f6f0] hover:border-[#07263c] text-[#07263c] border-[#d6d7d8]'
+              }`}
+            >
+              {f.label}
+            </button>
+          );
+        })}
+
+        <div className="h-6 w-px bg-[#07263c]/20 shrink-0 mx-1" />
+
+        {/* Quick Favorites Pill */}
  <button
  onClick={() => setOnlyFavorites(!onlyFavorites)}
  className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold whitespace-nowrap transition-smooth shrink-0 flex items-center space-x-1.5 ${

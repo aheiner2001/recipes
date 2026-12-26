@@ -129,33 +129,48 @@ export const RecipeCard: React.FC<RecipeCardProps> = ({
  </div>
  )}
 
- {/* Meta Stats row */}
- <div className="mt-auto pt-3 border-t border-[#07263c]/20 flex items-center justify-between text-xs text-[#07263c]/70 font-medium">
- <div className="flex items-center space-x-3">
- {(recipe.prepTime || recipe.cookTime) && (
- <span className="flex items-center space-x-1">
- <Clock className="w-3.5 h-3.5 text-[#07263c]" />
- <span>{recipe.cookTime || recipe.prepTime}</span>
- </span>
- )}
- {recipe.servings && (
- <span className="flex items-center space-x-1">
- <Users className="w-3.5 h-3.5 text-[#becfd7]" />
- <span>{recipe.servings}</span>
- </span>
- )}
- {isLinkRecipe && !recipe.prepTime && (
- <span className="text-[#07263c] font-medium flex items-center space-x-1">
- <Globe className="w-3.5 h-3.5" />
- <span>Online Recipe</span>
- </span>
- )}
- {(recipe.madeCount || 0) > 0 && (
- <span className="text-[#1b4332] font-semibold">
- Made {recipe.madeCount}×
- </span>
- )}
- </div>
+        {/* Optional Meal Review pills (Ease, Price, Time) */}
+        {recipe.review && (
+          <div className="flex flex-wrap gap-1.5">
+            <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-[#1b4332]/10 text-[#1b4332] border border-[#1b4332]/25">
+              {recipe.review.ease >= 4 ? 'Easy' : recipe.review.ease <= 2 ? 'Effortful' : 'Medium'} {recipe.review.ease}/5
+            </span>
+            <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-100 text-amber-800 border border-amber-200">
+              {recipe.review.price >= 4 ? 'Cheap' : recipe.review.price <= 2 ? 'Splurge' : 'Moderate'} {recipe.review.price}/5
+            </span>
+            <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-[#c85a3a]/10 text-[#c85a3a] border border-[#c85a3a]/25">
+              {recipe.review.time >= 4 ? 'Quick' : recipe.review.time <= 2 ? 'Takes Time' : 'Avg Time'} {recipe.review.time}/5
+            </span>
+          </div>
+        )}
+
+        {/* Meta Stats row */}
+        <div className="mt-auto pt-3 border-t border-[#07263c]/20 flex items-center justify-between text-xs text-[#07263c]/70 font-medium">
+          <div className="flex items-center space-x-3">
+            {(recipe.prepTime || recipe.cookTime) && (
+              <span className="flex items-center space-x-1">
+                <Clock className="w-3.5 h-3.5 text-[#07263c]" />
+                <span>{recipe.cookTime || recipe.prepTime}</span>
+              </span>
+            )}
+            {recipe.servings && (
+              <span className="flex items-center space-x-1">
+                <Users className="w-3.5 h-3.5 text-[#becfd7]" />
+                <span>{recipe.servings}</span>
+              </span>
+            )}
+            {isLinkRecipe && !recipe.prepTime && (
+              <span className="text-[#07263c] font-medium flex items-center space-x-1">
+                <Globe className="w-3.5 h-3.5" />
+                <span>Online Recipe</span>
+              </span>
+            )}
+            {(recipe.madeCount || 0) > 0 && (
+              <span className="text-[#1b4332] font-semibold">
+                Made {recipe.madeCount}×
+              </span>
+            )}
+          </div>
 
  {recipe.contributorName && (
  <span className="text-[#07263c]/80 italic">
