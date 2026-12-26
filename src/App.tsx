@@ -314,7 +314,7 @@ export function App() {
 
  {/* Categories Bar */}
  {activeView === 'recipes' && (
- <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pb-3 pt-1 overflow-x-auto scrollbar-none flex items-center space-x-2">
+ <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pb-3 pt-1 flex flex-wrap items-center gap-2">
  {RECIPE_CATEGORIES.map((cat) => {
  const isActive = selectedCategory === cat && !onlyFavorites;
  return (
