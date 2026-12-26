@@ -133,6 +133,21 @@ export const RecipeCard: React.FC<RecipeCardProps> = ({
           </div>
         )}
 
+        {/* Optional Meal Review pills (Ease, Price, Time) */}
+        {recipe.review && (
+          <div className="flex flex-wrap gap-1.5">
+            <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-sage-100 text-sage-800 border border-sage-200">
+              {recipe.review.ease >= 4 ? 'Easy' : recipe.review.ease <= 2 ? 'Effortful' : 'Medium'} {recipe.review.ease}/5
+            </span>
+            <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-100 text-amber-800 border border-amber-200">
+              {recipe.review.price >= 4 ? 'Cheap' : recipe.review.price <= 2 ? 'Splurge' : 'Moderate'} {recipe.review.price}/5
+            </span>
+            <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-terracotta-100 text-terracotta-800 border border-terracotta-200">
+              {recipe.review.time >= 4 ? 'Quick' : recipe.review.time <= 2 ? 'Takes Time' : 'Avg Time'} {recipe.review.time}/5
+            </span>
+          </div>
+        )}
+
         {/* Meta Stats row */}
         <div className="pt-3 border-t border-warmgray-100 flex items-center justify-between text-xs text-warmgray-500 font-medium">
           <div className="flex items-center space-x-3">

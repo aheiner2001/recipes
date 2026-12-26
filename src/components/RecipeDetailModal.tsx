@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Recipe } from '../types/recipe';
+import { Recipe, MealReview } from '../types/recipe';
 import {
   X,
   Clock,
@@ -15,7 +15,7 @@ import {
   CheckCircle2,
   Globe
 } from 'lucide-react';
-import { toggleFavorite } from '../services/recipeService';
+import { toggleFavorite, saveRecipeReview } from '../services/recipeService';
 
 interface RecipeDetailModalProps {
   recipe: Recipe;
@@ -34,6 +34,42 @@ export const RecipeDetailModal: React.FC<RecipeDetailModalProps> = ({
   const [checkedSteps, setCheckedSteps] = useState<Record<number, boolean>>({});
   const [copied, setCopied] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [isEditingReview, setIsEditingReview] = useState(false);
+  const [ease, setEase] = useState<1 | 2 | 3 | 4 | 5>(recipe.review?.ease ?? 4);
+  const [price, setPrice] = useState<1 | 2 | 3 | 4 | 5>(recipe.review?.price ?? 4);
+  const [time, setTime] = useState<1 | 2 | 3 | 4 | 5>(recipe.review?.time ?? 4);
+  const [reviewNote, setReviewNote] = useState(recipe.review?.note ?? '');
+  const [savingReview, setSavingReview] = useState(false);
+
+  const handleSaveReview = async () => {
+    if (!recipe.id) return;
+    setSavingReview(true);
+    try {
+      const nextReview: MealReview = {
+        ease,
+        price,
+        time,
+        ...(reviewNote.trim() ? { note: reviewNote.trim() } : {}),
+        updatedAt: Date.now(),
+      };
+      await saveRecipeReview(recipe.id, nextReview);
+      setIsEditingReview(false);
+    } finally {
+      setSavingReview(false);
+    }
+  };
+
+  const handleClearReview = async () => {
+    if (!recipe.id) return;
+    setSavingReview(true);
+    try {
+      await saveRecipeReview(recipe.id, null);
+      setReviewNote('');
+      setIsEditingReview(false);
+    } finally {
+      setSavingReview(false);
+    }
+  };
 
   const toggleIngredient = (idx: number) => {
     setCheckedIngredients((prev) => ({ ...prev, [idx]: !prev[idx] }));
@@ -230,6 +266,119 @@ export const RecipeDetailModal: React.FC<RecipeDetailModalProps> = ({
                   </p>
                 </div>
               )}
+
+              {/* Optional Meal Review (Ease, Price, Time) */}
+              <div className="p-4 rounded-2xl bg-white border border-warmgray-200/80 space-y-3">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <h4 className="text-xs font-bold uppercase tracking-wider text-warmgray-700">
+                      Meal Review (Optional)
+                    </h4>
+                    <p className="text-xs text-warmgray-500">
+                      Rate how easy, budget-friendly, and quick this meal is.
+                    </p>
+                  </div>
+                  {!isEditingReview && (
+                    <button
+                      type="button"
+                      onClick={() => setIsEditingReview(true)}
+                      className="px-3 py-1.5 rounded-xl bg-cream-100 hover:bg-cream-200 text-warmgray-800 text-xs font-semibold transition-smooth"
+                    >
+                      {recipe.review ? 'Edit Review' : 'Add Review'}
+                    </button>
+                  )}
+                </div>
+
+                {!isEditingReview && recipe.review && (
+                  <div className="space-y-2">
+                    <div className="flex flex-wrap gap-2">
+                      <span className="px-3 py-1 rounded-full text-xs font-semibold bg-sage-100 text-sage-800 border border-sage-200">
+                        Ease: {recipe.review.ease}/5 ({recipe.review.ease >= 4 ? 'Super Easy' : recipe.review.ease <= 2 ? 'Effortful' : 'Medium'})
+                      </span>
+                      <span className="px-3 py-1 rounded-full text-xs font-semibold bg-amber-100 text-amber-800 border border-amber-200">
+                        Price: {recipe.review.price}/5 ({recipe.review.price >= 4 ? 'Cheap' : recipe.review.price <= 2 ? 'Splurge' : 'Moderate'})
+                      </span>
+                      <span className="px-3 py-1 rounded-full text-xs font-semibold bg-terracotta-100 text-terracotta-800 border border-terracotta-200">
+                        Time: {recipe.review.time}/5 ({recipe.review.time >= 4 ? 'Quick' : recipe.review.time <= 2 ? 'Takes Time' : 'Avg Time'})
+                      </span>
+                    </div>
+                    {recipe.review.note && (
+                      <p className="text-xs italic text-warmgray-700 bg-cream-50 px-3 py-2 rounded-xl border border-warmgray-200/60">
+                        "{recipe.review.note}"
+                      </p>
+                    )}
+                  </div>
+                )}
+
+                {isEditingReview && (
+                  <div className="space-y-3 pt-1">
+                    {[
+                      { label: 'Ease', low: 'Effortful', high: 'Super Easy', val: ease, set: setEase },
+                      { label: 'Price', low: 'Splurge', high: 'Cheap', val: price, set: setPrice },
+                      { label: 'Time', low: 'Takes Time', high: 'Quick', val: time, set: setTime },
+                    ].map((row) => (
+                      <div key={row.label} className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                        <div className="text-xs font-semibold text-warmgray-800">
+                          {row.label} <span className="font-normal text-warmgray-500">({row.low} → {row.high})</span>
+                        </div>
+                        <div className="flex items-center space-x-1.5">
+                          {([1, 2, 3, 4, 5] as const).map((n) => (
+                            <button
+                              key={n}
+                              type="button"
+                              onClick={() => row.set(n)}
+                              className={`w-8 h-8 rounded-lg text-xs font-bold border transition-smooth ${
+                                row.val === n
+                                  ? 'bg-terracotta-500 text-white border-terracotta-600'
+                                  : 'bg-cream-50 text-warmgray-700 border-warmgray-200 hover:bg-cream-100'
+                              }`}
+                            >
+                              {n}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    ))}
+
+                    <input
+                      type="text"
+                      value={reviewNote}
+                      onChange={(e) => setReviewNote(e.target.value)}
+                      placeholder="Optional note (e.g., Great weeknight meal, cheap ingredients)"
+                      className="w-full px-3 py-2 rounded-xl border border-warmgray-200 text-xs bg-cream-50 focus:outline-none focus:ring-2 focus:ring-terracotta-400"
+                    />
+
+                    <div className="flex items-center justify-end space-x-2">
+                      {recipe.review && (
+                        <button
+                          type="button"
+                          disabled={savingReview}
+                          onClick={handleClearReview}
+                          className="px-3 py-1.5 rounded-xl text-xs font-semibold text-berry-600 hover:bg-berry-50 transition-smooth"
+                        >
+                          Clear
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        disabled={savingReview}
+                        onClick={() => setIsEditingReview(false)}
+                        className="px-3 py-1.5 rounded-xl text-xs font-semibold text-warmgray-600 hover:bg-warmgray-100 transition-smooth"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="button"
+                        disabled={savingReview}
+                        onClick={handleSaveReview}
+                        className="px-4 py-1.5 rounded-xl text-xs font-semibold bg-terracotta-500 hover:bg-terracotta-600 text-white transition-smooth"
+                      >
+                        {savingReview ? 'Saving...' : 'Save Review'}
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
 
               {/* Large Direct Click-To-Open Button for Website Links */}
               {isLinkRecipe && (

@@ -4,12 +4,13 @@ import {
   addDoc,
   updateDoc,
   deleteDoc,
+  deleteField,
   onSnapshot,
   query,
   orderBy
 } from 'firebase/firestore';
 import { db } from '../firebase';
-import { Recipe } from '../types/recipe';
+import { Recipe, MealReview } from '../types/recipe';
 
 const RECIPES_COLLECTION = 'recipes';
 
@@ -84,6 +85,17 @@ export async function toggleFavorite(recipe: Recipe): Promise<void> {
   const docRef = doc(db, RECIPES_COLLECTION, recipe.id);
   await updateDoc(docRef, {
     isFavorite: !recipe.isFavorite,
+    updatedAt: Date.now(),
+  });
+}
+
+/**
+ * Save or clear an optional meal review (ease, price, time).
+ */
+export async function saveRecipeReview(id: string, review: MealReview | null): Promise<void> {
+  const docRef = doc(db, RECIPES_COLLECTION, id);
+  await updateDoc(docRef, {
+    review: review ?? deleteField(),
     updatedAt: Date.now(),
   });
 }

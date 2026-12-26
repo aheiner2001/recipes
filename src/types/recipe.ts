@@ -1,3 +1,11 @@
+export interface MealReview {
+  ease: 1 | 2 | 3 | 4 | 5;   // 1 = Effortful, 5 = Super Easy
+  price: 1 | 2 | 3 | 4 | 5;  // 1 = Splurge, 5 = Budget-Friendly
+  time: 1 | 2 | 3 | 4 | 5;   // 1 = Time-Consuming, 5 = Quick
+  note?: string;
+  updatedAt: number;
+}
+
 export interface Recipe {
   id?: string;
   title: string;
@@ -16,6 +24,7 @@ export interface Recipe {
   createdAt: number;
   updatedAt: number;
   isFavorite?: boolean;
+  review?: MealReview;
 }
 
 export const RECIPE_CATEGORIES = [
