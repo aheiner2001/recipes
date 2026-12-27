@@ -525,6 +525,9 @@ Valid categories: "Dinners", "Baking & Desserts", "Soups & Salads", "Breakfast",
  <p className="text-sm text-[#07263c]/80">
  Snap a photo of a recipe card or paste messy text—AI will fill out the recipe form automatically.
  </p>
+ <p className="text-xs text-[#07263c]/60 italic">
+ Note: AI extraction isn't always 100% accurate (especially with handwriting or blurry photos)—always double-check the recipe before saving.
+ </p>
 
  <label className="cursor-pointer flex items-center justify-center gap-2 px-4 py-3 rounded-xl border-2 border-dashed border-[#d6d7d8] hover:border-[#1b4332] bg-white text-sm font-semibold text-[#07263c] transition-smooth">
  <Upload className="w-4 h-4 text-[#1b4332]" />
