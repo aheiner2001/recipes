@@ -10,10 +10,12 @@ export interface AiExtractedRecipe {
   instructions?: string[];
 }
 
+const DEFAULT_AI_WORKER_URL = 'https://goodman-cookbook-ai.goodman-recipes.workers.dev';
+
 export class AiRecipeExtractorService {
   private readonly workerUrl: string;
 
-  constructor(workerUrl: string = (import.meta as any).env?.VITE_AI_WORKER_URL || '') {
+  constructor(workerUrl: string = (import.meta as any).env?.VITE_AI_WORKER_URL || DEFAULT_AI_WORKER_URL) {
     this.workerUrl = workerUrl.trim();
   }
 
