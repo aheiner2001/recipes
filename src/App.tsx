@@ -262,18 +262,18 @@ export function App() {
  {/* Warm Terracotta Top Accent Line */}
  <div className="h-[3px] w-full bg-[#c85a3a]" />
  {/* Main Header */}
- <header className="sticky top-0 z-30 bg-[#ffffff]/95 backdrop-blur-md border-b-2 border-[#07263c]">
- <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 sm:py-5 flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+ <header className="md:sticky md:top-0 z-30 bg-[#ffffff]/95 backdrop-blur-md border-b-2 border-[#07263c]">
+ <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-2.5 sm:py-5 flex flex-col md:flex-row md:items-center md:justify-between gap-2.5 sm:gap-4">
  {/* Logo & Branding */}
- <div className="flex items-center space-x-4">
- <div className="w-12 h-12 rounded-xl border border-[#d6d7d8] bg-[#07263c] text-white flex items-center justify-center shrink-0">
- <ChefHat className="w-7 h-7" />
+ <div className="flex items-center space-x-3 sm:space-x-4">
+ <div className="w-9 h-9 sm:w-12 sm:h-12 rounded-xl border border-[#d6d7d8] bg-[#07263c] text-white flex items-center justify-center shrink-0">
+ <ChefHat className="w-5 h-5 sm:w-7 sm:h-7" />
  </div>
  <div>
- <h1 className="text-2xl sm:text-3xl font-serif font-bold text-[#07263c] tracking-tight">
+ <h1 className="text-xl sm:text-3xl font-serif font-bold text-[#07263c] tracking-tight">
  The Goodman Cookbook
  </h1>
- <p className="text-xs sm:text-sm text-[#07263c]/70 font-medium">
+ <p className="hidden sm:block text-xs sm:text-sm text-[#07263c]/70 font-medium">
  Collected recipes, notes & kitchen tips
  </p>
  </div>
@@ -324,7 +324,7 @@ export function App() {
  setSelectedCategory(cat);
  setOnlyFavorites(false);
  }}
- className={`px-4 py-2 rounded-xl border text-xs sm:text-sm font-semibold whitespace-nowrap transition-smooth shrink-0 ${
+ className={`px-3 py-1.5 sm:px-4 sm:py-2 rounded-xl border text-xs sm:text-sm font-semibold whitespace-nowrap transition-smooth shrink-0 ${
  isActive
  ? 'bg-[#07263c] text-white border-[#07263c]'
  : 'bg-[#f9f6f0] hover:border-[#07263c] text-[#07263c] border-[#d6d7d8]'
