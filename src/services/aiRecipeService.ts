@@ -32,28 +32,50 @@ export class AiRecipeExtractorService {
     let mimeType: string | undefined;
 
     if (params.imageFile) {
+      if (params.imageFile.size > 6 * 1024 * 1024) {
+        throw new Error('That photo is too large (over 6 MB). Please choose a smaller photo.');
+      }
       const dataUrl = await this.readFileAsDataUrl(params.imageFile);
       const [header, base64] = dataUrl.split(',');
       imageBase64 = base64;
       mimeType = header.match(/data:([^;]+)/)?.[1] || params.imageFile.type || 'image/jpeg';
     }
 
-    const res = await fetch(this.workerUrl, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        text: params.text?.trim() || undefined,
-        imageBase64,
-        mimeType,
-      }),
-    });
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 20000);
 
-    const data = await res.json();
-    if (!res.ok || !data?.recipe) {
-      throw new Error(data?.error || 'Could not extract recipe.');
+    try {
+      const res = await fetch(this.workerUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: controller.signal,
+        body: JSON.stringify({
+          text: params.text?.trim() || undefined,
+          imageBase64,
+          mimeType,
+        }),
+      });
+
+      const data = await res.json().catch(() => ({}));
+      if (res.status === 429 || data?.code === 'QUOTA_EXCEEDED') {
+        throw new Error(data?.error || 'Free AI limit reached for right now. Please wait a minute or use the Copy Prompt option below.');
+      }
+      if (!res.ok || !data?.recipe) {
+        throw new Error(data?.error || 'Could not extract recipe. Try a clearer photo or paste the text.');
+      }
+
+      return data.recipe as AiExtractedRecipe;
+    } catch (err: any) {
+      if (err?.name === 'AbortError') {
+        throw new Error('The AI request timed out. Please try again.');
+      }
+      if (err instanceof TypeError) {
+        throw new Error('Could not reach the AI service right now. Check your connection and try again.');
+      }
+      throw err;
+    } finally {
+      clearTimeout(timeout);
     }
-
-    return data.recipe as AiExtractedRecipe;
   }
 
   private readFileAsDataUrl(file: File): Promise<string> {

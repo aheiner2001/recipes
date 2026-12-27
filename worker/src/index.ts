@@ -83,16 +83,37 @@ Valid categories: "Dinners", "Baking & Desserts", "Soups & Salads", "Breakfast",
       );
 
       if (!geminiRes.ok) {
+        if (geminiRes.status === 429) {
+          return new Response(
+            JSON.stringify({
+              code: 'QUOTA_EXCEEDED',
+              error: 'Free AI limit reached for right now. Please wait a minute or use the manual Copy Prompt option below.',
+            }),
+            { status: 429, headers: { ...headers, 'Content-Type': 'application/json' } }
+          );
+        }
         const errText = await geminiRes.text();
-        return new Response(JSON.stringify({ error: `Gemini error (${geminiRes.status})`, details: errText }), {
-          status: geminiRes.status,
-          headers,
-        });
+        return new Response(
+          JSON.stringify({ error: `AI service is temporarily unavailable (${geminiRes.status}).`, details: errText }),
+          { status: geminiRes.status, headers: { ...headers, 'Content-Type': 'application/json' } }
+        );
       }
 
       const geminiJson = (await geminiRes.json()) as any;
       const rawText = geminiJson?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+      if (!rawText) {
+        return new Response(
+          JSON.stringify({ error: 'Could not find a recipe in that photo or text. Try a clearer photo or paste the text.' }),
+          { status: 422, headers: { ...headers, 'Content-Type': 'application/json' } }
+        );
+      }
       const parsed = JSON.parse(rawText);
+      if (!parsed?.title && (!Array.isArray(parsed?.ingredients) || parsed.ingredients.length === 0)) {
+        return new Response(
+          JSON.stringify({ error: 'Could not find a recipe in that photo or text. Try a clearer photo or paste the text.' }),
+          { status: 422, headers: { ...headers, 'Content-Type': 'application/json' } }
+        );
+      }
 
       return new Response(JSON.stringify({ recipe: parsed }), {
         status: 200,
