@@ -160,9 +160,6 @@ Valid categories: "Dinners", "Baking & Desserts", "Soups & Salads", "Breakfast",
  setLinkPreview(instant);
  setTitle(instant.title);
  setSourceUrl(instant.url);
- if (!contributorName || contributorName === 'Mom & Dad') {
- setContributorName(instant.siteName);
- }
 
  // Attempt rich preview
  setIsLoadingPreview(true);
@@ -172,7 +169,6 @@ Valid categories: "Dinners", "Baking & Desserts", "Soups & Salads", "Breakfast",
  if (rich.title) setTitle(rich.title);
  if (rich.description) setSubtitle(rich.description);
  if (rich.imageUrl) setImageUrl(rich.imageUrl);
- if (rich.siteName) setContributorName(rich.siteName);
  setSourceUrl(rich.url);
  } catch {
  // Keep instant preview
@@ -592,11 +588,14 @@ Valid categories: "Dinners", "Baking & Desserts", "Soups & Salads", "Breakfast",
  autoFocus
  placeholder="https://www.allrecipes.com/recipe/... or any food blog"
  value={websiteLink}
- onChange={(e) => {
- setWebsiteLink(e.target.value);
- handleLinkInputBlur(e.target.value);
- }}
+ onChange={(e) => setWebsiteLink(e.target.value)}
  onBlur={(e) => handleLinkInputBlur(e.target.value)}
+ onPaste={(e) => {
+ const pasted = e.clipboardData.getData('text');
+ if (pasted) {
+ setTimeout(() => handleLinkInputBlur(pasted), 50);
+ }
+ }}
  className="w-full px-4 py-3 rounded-xl bg-white border border-[#07263c] focus:outline-none focus:ring-2 focus:ring-[#07263c] text-sm text-[#07263c]"
  />
  {isLoadingPreview && (
