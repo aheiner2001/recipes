@@ -62,7 +62,7 @@ export const RecipeCard: React.FC<RecipeCardProps> = ({
  <div className="w-full h-full flex flex-col items-center justify-center p-6 text-center bg-gradient-to-br from-[#ffffff] to-[#becfd7]/40">
  <Globe className="w-12 h-12 text-[#07263c] mb-2" />
  <span className="text-xs font-semibold text-[#07263c]">
- {recipe.contributorName || 'Website Bookmark'}
+ Website Bookmark
  </span>
  </div>
  ) : (
@@ -173,8 +173,8 @@ export const RecipeCard: React.FC<RecipeCardProps> = ({
           </div>
 
  {recipe.contributorName && (
- <span className="text-[#07263c]/80 italic">
- {recipe.contributorName}
+ <span className="text-[#07263c]/70">
+ Shared by {recipe.contributorName}
  </span>
  )}
  </div>

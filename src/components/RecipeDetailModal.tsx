@@ -522,11 +522,11 @@ export const RecipeDetailModal: React.FC<RecipeDetailModalProps> = ({
  rel="noopener noreferrer"
  className="inline-flex items-center space-x-2.5 px-6 py-3.5 rounded-xl bg-[#07263c] hover:bg-[#0b3959] active:scale-95 text-white font-bold text-base hover: transition-smooth"
  >
- <span>Open Full Recipe on {recipe.contributorName || 'Website'}</span>
+ <span>Open Full Recipe</span>
  <ExternalLink className="w-5 h-5" />
  </a>
  <p className="text-xs text-[#07263c]/70 mt-2">
- Takes you directly to the original website with step-by-step instructions.
+ {recipe.contributorName ? `Shared by ${recipe.contributorName} · ` : ''}Opens the original recipe website.
  </p>
  </div>
  )}
