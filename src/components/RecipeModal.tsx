@@ -53,6 +53,7 @@ export const RecipeModal: React.FC<RecipeModalProps> = ({
  const [showManualAi, setShowManualAi] = useState(false);
  const [aiJsonInput, setAiJsonInput] = useState('');
  const [aiCopied, setAiCopied] = useState(false);
+ const [aiFilledNotice, setAiFilledNotice] = useState(false);
 
  const applyAiRecipeData = (data: AiExtractedRecipe) => {
  if (data.title) setTitle(String(data.title));
@@ -85,6 +86,7 @@ export const RecipeModal: React.FC<RecipeModalProps> = ({
  applyAiRecipeData(data);
  setAiRawText('');
  setAiImageFile(null);
+ setAiFilledNotice(true);
  setActiveTab('manual');
  } catch (err: any) {
  const msg = err?.message || 'Could not extract recipe with AI.';
@@ -126,6 +128,7 @@ Valid categories: "Dinners", "Baking & Desserts", "Soups & Salads", "Breakfast",
  const data = JSON.parse(cleaned);
  applyAiRecipeData(data);
  setAiJsonInput('');
+ setAiFilledNotice(true);
  setActiveTab('manual');
  } catch {
  setError('Could not read that JSON. Make sure you copied the full response from the AI.');
@@ -511,6 +514,14 @@ Valid categories: "Dinners", "Baking & Desserts", "Soups & Salads", "Breakfast",
 
  {/* Modal Body */}
  <div className="p-6 overflow-y-auto space-y-6 flex-1">
+ {aiFilledNotice && activeTab === 'manual' && (
+ <div className="p-4 rounded-xl bg-[#1b4332]/10 border border-[#1b4332]/40 text-[#1b4332] text-sm font-medium flex items-center justify-between gap-2">
+ <span>✨ <strong>Filled in by AI!</strong> Review the recipe below and click <strong>Add to Cookbook</strong> to save.</span>
+ <button type="button" onClick={() => setAiFilledNotice(false)} className="text-xs font-bold hover:underline shrink-0">
+ Dismiss
+ </button>
+ </div>
+ )}
  {error && (
  <div className="p-4 rounded-xl bg-[#f8fafb] border border-[#07263c] text-[#07263c] text-sm flex items-center space-x-2">
  <span>⚠️</span>
