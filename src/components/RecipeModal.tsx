@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { uploadRecipePhoto } from '../services/imageService';
 import { createRecipe, updateRecipe, getSavedAuthorNames, saveAuthorName, FOOD_EMOJIS } from '../services/recipeService';
+import { aiRecipeExtractor, AiExtractedRecipe } from '../services/aiRecipeService';
 import { fetchLinkPreview, parseUrlFallback, LinkPreviewData } from '../services/linkPreviewService';
 
 interface RecipeModalProps {
@@ -46,8 +47,50 @@ export const RecipeModal: React.FC<RecipeModalProps> = ({
  );
 
  // Write with AI state
+ const [aiRawText, setAiRawText] = useState('');
+ const [aiImageFile, setAiImageFile] = useState<File | null>(null);
+ const [isGeneratingAi, setIsGeneratingAi] = useState(false);
  const [aiJsonInput, setAiJsonInput] = useState('');
  const [aiCopied, setAiCopied] = useState(false);
+
+ const applyAiRecipeData = (data: AiExtractedRecipe) => {
+ if (data.title) setTitle(String(data.title));
+ if (data.subtitle) setSubtitle(String(data.subtitle));
+ if (data.category) setCategory(data.category as Recipe['category']);
+ if (data.prepTime) setPrepTime(String(data.prepTime));
+ if (data.cookTime) setCookTime(String(data.cookTime));
+ if (data.servings) setServings(String(data.servings));
+ if (data.storyNote) setStoryNote(String(data.storyNote));
+ if (Array.isArray(data.ingredients) && data.ingredients.length > 0) {
+ setIngredients(data.ingredients.map(String));
+ }
+ if (Array.isArray(data.instructions) && data.instructions.length > 0) {
+ setInstructions(data.instructions.map(String));
+ }
+ };
+
+ const handleGenerateWithAi = async () => {
+ if (!aiRawText.trim() && !aiImageFile) {
+ setError('Upload a recipe photo or paste recipe notes first.');
+ return;
+ }
+ setIsGeneratingAi(true);
+ setError(null);
+ try {
+ const data = await aiRecipeExtractor.extractFromInput({
+ text: aiRawText,
+ imageFile: aiImageFile,
+ });
+ applyAiRecipeData(data);
+ setAiRawText('');
+ setAiImageFile(null);
+ setActiveTab('manual');
+ } catch (err: any) {
+ setError(err?.message || 'Could not extract recipe with AI.');
+ } finally {
+ setIsGeneratingAi(false);
+ }
+ };
 
  const AI_RECIPE_PROMPT = `Read this recipe (from the attached photo or text) and return ONLY valid JSON in this exact format (no extra commentary):
 {
@@ -78,19 +121,7 @@ Valid categories: "Dinners", "Baking & Desserts", "Soups & Salads", "Breakfast",
  .replace(/\s*```$/, '')
  .trim();
  const data = JSON.parse(cleaned);
- if (data.title) setTitle(String(data.title));
- if (data.subtitle) setSubtitle(String(data.subtitle));
- if (data.category) setCategory(data.category);
- if (data.prepTime) setPrepTime(String(data.prepTime));
- if (data.cookTime) setCookTime(String(data.cookTime));
- if (data.servings) setServings(String(data.servings));
- if (data.storyNote) setStoryNote(String(data.storyNote));
- if (Array.isArray(data.ingredients) && data.ingredients.length > 0) {
- setIngredients(data.ingredients.map(String));
- }
- if (Array.isArray(data.instructions) && data.instructions.length > 0) {
- setInstructions(data.instructions.map(String));
- }
+ applyAiRecipeData(data);
  setAiJsonInput('');
  setActiveTab('manual');
  } catch {
@@ -489,42 +520,73 @@ Valid categories: "Dinners", "Baking & Desserts", "Soups & Salads", "Breakfast",
  <div className="space-y-4">
  <div className="p-4 rounded-xl bg-[#f9f6f0] border border-[#d6d7d8] space-y-3">
  <p className="text-xs font-bold uppercase tracking-wider text-[#1b4332]">
- Step 1 · Copy this prompt
+ Upload a Recipe Photo or Paste Notes
  </p>
  <p className="text-sm text-[#07263c]/80">
- Copy our formatting prompt, then open ChatGPT, Claude, or Gemini, upload your recipe photo (or paste messy notes), and send it.
+ Snap a photo of a recipe card or paste messy text—AI will fill out the recipe form automatically.
  </p>
+
+ <label className="cursor-pointer flex items-center justify-center gap-2 px-4 py-3 rounded-xl border-2 border-dashed border-[#d6d7d8] hover:border-[#1b4332] bg-white text-sm font-semibold text-[#07263c] transition-smooth">
+ <Upload className="w-4 h-4 text-[#1b4332]" />
+ <span>{aiImageFile ? `Selected: ${aiImageFile.name}` : 'Choose a recipe photo (optional)'}</span>
+ <input
+ type="file"
+ accept="image/*"
+ onChange={(e) => setAiImageFile(e.target.files?.[0] || null)}
+ className="hidden"
+ />
+ </label>
+
+ <textarea
+ rows={4}
+ value={aiRawText}
+ onChange={(e) => setAiRawText(e.target.value)}
+ placeholder="...or paste messy recipe text / notes here"
+ className="w-full px-3 py-2.5 rounded-xl bg-white border border-[#d6d7d8] focus:outline-none focus:border-[#1b4332] text-sm text-[#07263c]"
+ />
+
  <button
  type="button"
- onClick={handleCopyAiPrompt}
- className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#1b4332] hover:bg-[#133124] text-white text-sm font-semibold transition-smooth"
+ onClick={handleGenerateWithAi}
+ disabled={isGeneratingAi || (!aiRawText.trim() && !aiImageFile)}
+ className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#1b4332] hover:bg-[#133124] disabled:opacity-50 text-white text-sm font-semibold transition-smooth"
  >
- {aiCopied ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
- <span>{aiCopied ? 'Prompt Copied!' : 'Copy AI Prompt'}</span>
+ {isGeneratingAi ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
+ <span>{isGeneratingAi ? 'Reading Recipe...' : 'Generate Recipe with AI'}</span>
  </button>
  </div>
 
- <div className="p-4 rounded-xl bg-[#f8fafb] border border-[#d6d7d8] space-y-3">
- <p className="text-xs font-bold uppercase tracking-wider text-[#07263c]">
- Step 2 · Paste the AI response back here
- </p>
+ <details className="p-4 rounded-xl bg-[#f8fafb] border border-[#d6d7d8]">
+ <summary className="cursor-pointer text-xs font-bold uppercase tracking-wider text-[#07263c]/70">
+ Or use external AI (Copy Prompt / Paste JSON)
+ </summary>
+ <div className="mt-3 space-y-3">
+ <button
+ type="button"
+ onClick={handleCopyAiPrompt}
+ className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[#07263c] text-white text-xs font-semibold"
+ >
+ {aiCopied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+ <span>{aiCopied ? 'Prompt Copied!' : 'Copy AI Prompt'}</span>
+ </button>
  <textarea
- rows={6}
+ rows={4}
  value={aiJsonInput}
  onChange={(e) => setAiJsonInput(e.target.value)}
- placeholder='Paste the JSON response from ChatGPT / Claude / Gemini here...'
- className="w-full px-3 py-2.5 rounded-xl bg-white border border-[#d6d7d8] focus:outline-none focus:border-[#1b4332] text-xs font-mono text-[#07263c]"
+ placeholder="Paste JSON response from ChatGPT / Claude / Gemini here..."
+ className="w-full px-3 py-2 rounded-xl bg-white border border-[#d6d7d8] text-xs font-mono text-[#07263c]"
  />
  <button
  type="button"
  onClick={handleParseAiJson}
  disabled={!aiJsonInput.trim()}
- className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#c85a3a] hover:bg-[#b0482a] disabled:opacity-50 text-white text-sm font-semibold transition-smooth"
+ className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[#c85a3a] disabled:opacity-50 text-white text-xs font-semibold"
  >
- <Sparkles className="w-4 h-4" />
+ <Sparkles className="w-3.5 h-3.5" />
  <span>Fill Recipe Form</span>
  </button>
  </div>
+ </details>
  </div>
  ) : activeTab === 'photo' ? (
  <form id="recipe-form" onSubmit={handleSave} className="space-y-5">
