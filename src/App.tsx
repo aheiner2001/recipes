@@ -53,9 +53,20 @@ export function App() {
  // Cooking Tips state
  const [cookingTips, setCookingTips] = useState<CookingTip[]>([]);
  const [isScrolled, setIsScrolled] = useState(false);
+ const [mobileExpanded, setMobileExpanded] = useState(false);
 
  useEffect(() => {
- const onScroll = () => setIsScrolled(window.scrollY > 50);
+ const onScroll = () => {
+ const y = window.scrollY;
+ setIsScrolled((prev) => {
+ if (!prev && y > 120) return true;
+ if (prev && y < 20) {
+ setMobileExpanded(false);
+ return false;
+ }
+ return prev;
+ });
+ };
  window.addEventListener('scroll', onScroll, { passive: true });
  return () => window.removeEventListener('scroll', onScroll);
  }, []);
@@ -287,21 +298,30 @@ export function App() {
  </div>
  </div>
  {isScrolled && (
+ <div className="md:hidden flex items-center gap-1.5 shrink-0">
+ <button
+ type="button"
+ onClick={() => setMobileExpanded((v) => !v)}
+ className="px-2.5 py-1.5 rounded-xl border border-[#d6d7d8] bg-[#f9f6f0] text-[#07263c] font-semibold text-xs shrink-0"
+ >
+ {mobileExpanded ? 'Hide' : 'Filters'}
+ </button>
  <button
  onClick={() => {
  setEditingRecipe(null);
  setIsAddEditModalOpen(true);
  }}
- className="md:hidden px-3 py-1.5 rounded-xl bg-[#07263c] text-white font-semibold text-xs flex items-center gap-1 shrink-0"
+ className="px-3 py-1.5 rounded-xl bg-[#07263c] text-white font-semibold text-xs flex items-center gap-1 shrink-0"
  >
  <Plus className="w-4 h-4 stroke-[2.5]" />
- <span>Add Recipe</span>
+ <span>Add</span>
  </button>
+ </div>
  )}
  </div>
 
  {/* Quick Actions Bar */}
- <div className={`${isScrolled ? 'hidden md:flex' : 'flex'} items-center space-x-3 self-stretch md:self-auto`}>
+ <div className={`${isScrolled && !mobileExpanded ? 'hidden md:flex' : 'flex'} items-center space-x-3 self-stretch md:self-auto`}>
  {/* Search Box */}
  <div className="relative flex-1 md:w-64">
  <Search className="w-4 h-4 text-[#07263c]/50 absolute left-3.5 top-1/2 -translate-y-1/2" />
@@ -329,13 +349,13 @@ export function App() {
  </div>
 
  {/* Nav Switcher inside Header */}
- <div className={`${isScrolled ? 'hidden md:flex' : 'flex'} max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pb-3 flex-wrap items-center justify-between gap-2`}>
+ <div className={`${isScrolled && !mobileExpanded ? 'hidden md:flex' : 'flex'} max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pb-3 flex-wrap items-center justify-between gap-2`}>
  {renderViewSwitcher()}
  </div>
 
  {/* Categories Bar */}
  {activeView === 'recipes' && (
- <div className={`${isScrolled ? 'hidden md:flex' : 'flex'} max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pb-3 pt-1 flex-wrap items-center gap-2`}>
+ <div className={`${isScrolled && !mobileExpanded ? 'hidden md:flex' : 'flex'} max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pb-3 pt-1 flex-wrap items-center gap-2`}>
  {RECIPE_CATEGORIES.map((cat) => {
  const isActive = selectedCategory === cat && !onlyFavorites;
  return (
