@@ -6,14 +6,13 @@ import { App } from '../src/App';
 import { RecipeModal } from '../src/components/RecipeModal';
 import { RecipeDetailModal } from '../src/components/RecipeDetailModal';
 import { aiRecipeExtractor } from '../src/services/aiRecipeService';
-import { getMadeDeviceId } from '../src/services/madeStatus';
 import type { Recipe } from '../src/types/recipe';
 
 const mock = vi.hoisted(() => ({
   createRecipe: vi.fn(),
   updateRecipe: vi.fn(),
   saveAuthorName: vi.fn(),
-  setRecipeMade: vi.fn(),
+  saveRecipeReview: vi.fn(),
   uploadRecipePhoto: vi.fn(),
   listener: undefined as undefined | ((items: Recipe[]) => void),
   recipes: [] as Recipe[],
@@ -22,7 +21,7 @@ vi.mock('../src/services/recipeService', () => ({
   createRecipe: mock.createRecipe,
   updateRecipe: mock.updateRecipe,
   saveAuthorName: mock.saveAuthorName,
-  setRecipeMade: mock.setRecipeMade,
+  saveRecipeReview: mock.saveRecipeReview,
   getSavedAuthorNames: () => ['Saved Name'],
   FOOD_EMOJIS: ['🍳'],
   getRecipeEmoji: () => '🍳',
@@ -30,7 +29,7 @@ vi.mock('../src/services/recipeService', () => ({
   subscribeToDiscussion: (callback: (items: unknown[]) => void) => { callback([]); return () => {}; },
   subscribeToCookingTips: (callback: (items: unknown[]) => void) => { callback([]); return () => {}; },
   toggleFavorite: vi.fn(), deleteRecipe: vi.fn(), addDiscussionPost: vi.fn(), deleteDiscussionPost: vi.fn(),
-  addCookingTip: vi.fn(), addRecipeTip: vi.fn(), saveRecipeReview: vi.fn(),
+  addCookingTip: vi.fn(), addRecipeTip: vi.fn(),
 }));
 vi.mock('../src/services/imageService', () => ({ uploadRecipePhoto: mock.uploadRecipePhoto }));
 
@@ -50,7 +49,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   mock.createRecipe.mockResolvedValue('new');
   mock.updateRecipe.mockResolvedValue(undefined);
-  mock.setRecipeMade.mockResolvedValue(undefined);
+  mock.saveRecipeReview.mockResolvedValue(undefined);
   mock.uploadRecipePhoto.mockResolvedValue('https://example.invalid/upload.jpg');
   mock.recipes = [baseRecipe, { ...baseRecipe, id: 'r2', title: 'Dinner', category: 'Dinners', isFavorite: true }];
 });
@@ -90,9 +89,7 @@ describe('Cookbook navigation and realtime detail', () => {
     render(<App />);
     fireEvent.click(screen.getByRole('button', { name: 'Family Soup' }));
     const dialog = screen.getByRole('dialog');
-    expect(within(dialog).getByRole('button', { name: 'Made this · 23' })).toBeTruthy();
     act(() => mock.listener?.([{ ...baseRecipe, madeCount: 24, storyNote: 'New shared note', contributorName: 'Cami' }]));
-    expect(within(dialog).getByRole('button', { name: 'Made this · 24' })).toBeTruthy();
     expect(within(dialog).getByText('New shared note')).toBeTruthy();
     expect(within(dialog).getByText('Cami')).toBeTruthy();
   });
@@ -166,20 +163,24 @@ describe('recipe creation and editing', () => {
 });
 
 describe('recipe detail interactions', () => {
-  it('marks once, updates the count, and permits an explicit undo', async () => {
-    let resolve: () => void = () => {};
-    mock.setRecipeMade.mockReturnValueOnce(new Promise<void>((done) => { resolve = done; }));
-    const { rerender } = render(<RecipeDetailModal recipe={baseRecipe} {...detailProps} />);
-    const made = screen.getByRole('button', { name: 'Made this · 23' });
-    fireEvent.click(made);
-    fireEvent.click(made);
-    expect(mock.setRecipeMade).toHaveBeenCalledTimes(1);
-    await act(async () => resolve());
-    expect((screen.getByRole('button', { name: '✓ Made it · 24' }) as HTMLButtonElement).disabled).toBe(true);
-    rerender(<RecipeDetailModal recipe={{ ...baseRecipe, madeCount: 24, madeByDeviceIds: [getMadeDeviceId()] }} {...detailProps} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Undo made this' }));
-    await waitFor(() => expect(mock.setRecipeMade).toHaveBeenLastCalledWith('r1', getMadeDeviceId(), false));
-    expect(screen.getByRole('button', { name: 'Made this · 23' })).toBeTruthy();
+  it('hides retired Made This counts and controls even on recipes with legacy marks', () => {
+    mock.recipes = [{ ...baseRecipe, madeByDeviceIds: ['legacy-browser'] }];
+    render(<App />);
+    expect(screen.queryByText(/Made 23/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Family Soup' }));
+    const dialog = screen.getByRole('dialog');
+    expect(within(dialog).queryByRole('button', { name: /made this|made it|undo/i })).toBeNull();
+    expect(within(dialog).getByRole('button', { name: 'Add Review' })).toBeTruthy();
+    expect(within(dialog).getByRole('button', { name: 'Add to favorites' })).toBeTruthy();
+  });
+
+  it('allows reviews to be saved without the retired Made This feature', async () => {
+    render(<RecipeDetailModal recipe={baseRecipe} {...detailProps} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Add Review' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save Review' }));
+    await waitFor(() => expect(mock.saveRecipeReview).toHaveBeenCalledWith('r1', expect.objectContaining({
+      ease: 4, price: 4, time: 4,
+    })));
   });
 
   it('shows an uncropped recipe-card image, opens a zoomable viewer and closes it without closing the recipe', () => {

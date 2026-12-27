@@ -9,11 +9,9 @@ import {
   query,
   orderBy,
   arrayUnion,
-  runTransaction,
   Unsubscribe
 } from 'firebase/firestore';
 import { db } from '../firebase';
-import { calculateMadeUpdate } from './madeStatus';
 import { Recipe, RecipeTip, DiscussionPost, CookingTip, MealReview } from '../types/recipe';
 
 /**
@@ -89,16 +87,6 @@ export class RecipeRepository extends FirestoreCollectionService<Recipe> {
     });
   }
 
-  async setMadeStatus(recipeId: string, deviceId: string, made: boolean): Promise<void> {
-    const recipeRef = doc(db, this.collectionName, recipeId);
-    await runTransaction(db, async (transaction) => {
-      const snapshot = await transaction.get(recipeRef);
-      if (!snapshot.exists()) throw new Error('This recipe no longer exists.');
-      const update = calculateMadeUpdate(snapshot.data() as Recipe, deviceId, made);
-      if (update) transaction.update(recipeRef, { ...update, updatedAt: Date.now() });
-    });
-  }
-
   async saveReview(id: string, review: MealReview | null): Promise<void> {
     await updateDoc(doc(db, this.collectionName, id), {
       review: review ?? deleteField(),
@@ -171,7 +159,6 @@ export const updateRecipe = (id: string, updates: Partial<Recipe>) => recipeRepo
 export const deleteRecipe = (id: string) => recipeRepository.delete(id);
 export const toggleFavorite = (r: Recipe) => recipeRepository.toggleFavorite(r);
 export const addRecipeTip = (id: string, tip: RecipeTip) => recipeRepository.addTip(id, tip);
-export const setRecipeMade = (id: string, deviceId: string, made: boolean) => recipeRepository.setMadeStatus(id, deviceId, made);
 export const saveRecipeReview = (id: string, review: MealReview | null) => recipeRepository.saveReview(id, review);
 
 export const subscribeToDiscussion = (cb: (posts: DiscussionPost[]) => void) => discussionService.subscribe(cb);

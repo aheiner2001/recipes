@@ -161,11 +161,6 @@ export const RecipeCard: React.FC<RecipeCardProps> = ({
                 <span>Online Recipe</span>
               </span>
             )}
-            {(recipe.madeCount || 0) > 0 && (
-              <span className="text-[#1b4332] font-semibold">
-                Made {recipe.madeCount}×
-              </span>
-            )}
           </div>
 
  {recipe.contributorName && (

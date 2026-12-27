@@ -19,8 +19,7 @@ import {
  ZoomIn,
  ZoomOut
 } from 'lucide-react';
-import { toggleFavorite, updateRecipe, addRecipeTip, setRecipeMade, getSavedAuthorNames, saveAuthorName, saveRecipeReview, getRecipeEmoji } from '../services/recipeService';
-import { getMadeDeviceId, recipeWasMadeBy } from '../services/madeStatus';
+import { toggleFavorite, updateRecipe, addRecipeTip, getSavedAuthorNames, saveAuthorName, saveRecipeReview, getRecipeEmoji } from '../services/recipeService';
 
 interface RecipeDetailModalProps {
  recipe: Recipe;
@@ -50,39 +49,11 @@ export const RecipeDetailModal: React.FC<RecipeDetailModalProps> = ({
   const [savingReview, setSavingReview] = useState(false);
   const [savingNote, setSavingNote] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
-  const [madeDeviceId] = useState(getMadeDeviceId);
-  const [savingMade, setSavingMade] = useState(false);
-  const [requestedMade, setRequestedMade] = useState<boolean | null>(null);
-  const madeRequestRef = useRef(false);
   const tipRequestRef = useRef(false);
   const noteRequestRef = useRef(false);
   const reviewRequestRef = useRef(false);
   const [showPhoto, setShowPhoto] = useState(false);
   const [zoomedPhoto, setZoomedPhoto] = useState(false);
-
-  const observedMade = recipeWasMadeBy(recipe, madeDeviceId);
-  const markedMade = requestedMade ?? observedMade;
-  const madeCount = Math.max(0, (recipe.madeCount || 0) + (markedMade === observedMade ? 0 : markedMade ? 1 : -1));
-  useEffect(() => {
-    // Once the realtime event confirms the write, let Firestore own the UI.
-    if (requestedMade !== null && requestedMade === observedMade) setRequestedMade(null);
-  }, [requestedMade, observedMade]);
-
-  const handleMade = async (made: boolean) => {
-    if (!recipe.id || madeRequestRef.current || markedMade === made) return;
-    madeRequestRef.current = true;
-    setSavingMade(true);
-    setActionError(null);
-    try {
-      await setRecipeMade(recipe.id, madeDeviceId, made);
-      setRequestedMade(made);
-    } catch {
-      setActionError('Could not update the Made this count. Check your connection and try again.');
-    } finally {
-      madeRequestRef.current = false;
-      setSavingMade(false);
-    }
-  };
 
   const closePhoto = () => {
     setShowPhoto(false);
@@ -234,26 +205,6 @@ export const RecipeDetailModal: React.FC<RecipeDetailModalProps> = ({
  </div>
 
  <div className="flex items-center flex-wrap gap-1.5 sm:gap-2">
- {/* Made This Counter — one mark per browser, with a separate undo. */}
- <div className="flex items-center gap-1">
-   <button
-     type="button"
-     onClick={() => handleMade(true)}
-     disabled={!recipe.id || savingMade || markedMade}
-     aria-pressed={markedMade}
-     title="Mark this recipe as made on this browser"
-     className={`min-h-11 sm:min-h-0 px-2.5 py-1.5 rounded-xl border text-xs font-bold transition-colors ${markedMade ? 'bg-[#1b4332] text-white border-[#1b4332]' : 'bg-[#1b4332]/10 text-[#1b4332] border-[#1b4332]/30 hover:bg-[#1b4332] hover:text-white'} disabled:cursor-default`}
-   >
-     {savingMade ? 'Saving...' : markedMade ? '✓ Made it' : 'Made this'}{madeCount > 0 ? ` · ${madeCount}` : ''}
-   </button>
-   {markedMade && (
-     <button type="button" disabled={savingMade} onClick={() => handleMade(false)}
-       aria-label="Undo made this" className="min-h-11 sm:min-h-0 px-2 py-1.5 text-xs font-semibold text-[#1b4332] underline disabled:opacity-50">
-       Undo
-     </button>
-   )}
- </div>
-
  {/* Favorite toggle */}
  <button
  type="button"

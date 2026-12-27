@@ -54,8 +54,9 @@ export interface Recipe {
   createdAt: number;
   updatedAt: number;
   isFavorite?: boolean;
+  /** Legacy fields from the retired Made This feature. Kept for existing documents. */
   madeCount?: number;
-  madeByDeviceIds?: string[]; // Anonymous browser IDs; legacy counts remain intact.
+  madeByDeviceIds?: string[];
   review?: MealReview;
 }
 
