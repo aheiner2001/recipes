@@ -56,7 +56,7 @@ export const RecipeCard: React.FC<RecipeCardProps> = ({
  <img
  src={recipe.imageUrl}
  alt={recipe.title}
- className="w-full h-full object-cover group-hover:scale-105 transition-smooth duration-300"
+ className={`w-full h-full ${recipe.sourceType === "photo_note" ? "object-contain bg-white" : "object-cover group-hover:scale-105 transition-smooth duration-300"}`}
  loading="lazy"
  />
  ) : (
@@ -109,7 +109,7 @@ export const RecipeCard: React.FC<RecipeCardProps> = ({
  <div className="p-3.5 sm:p-5 flex-1 flex flex-col gap-2 sm:gap-3">
  <div className="space-y-1">
  <h3 className="font-serif font-bold text-base sm:text-lg text-[#07263c] group-hover:text-[#07263c] transition-smooth line-clamp-1">
- {recipe.title}
+ <button type="button" className="text-left focus-visible:underline" onClick={(event) => { event.stopPropagation(); onSelect(recipe); }}>{recipe.title}</button>
  </h3>
  {recipe.subtitle && (
  <p className="text-xs text-[#07263c]/80 line-clamp-2 leading-relaxed">
@@ -141,8 +141,8 @@ export const RecipeCard: React.FC<RecipeCardProps> = ({
         )}
 
         {/* Meta Stats row */}
-        <div className="mt-auto pt-3 border-t border-[#07263c]/20 flex items-center justify-between text-xs text-[#07263c]/70 font-medium">
-          <div className="flex items-center space-x-3">
+        <div className="mt-auto pt-3 border-t border-[#07263c]/20 flex flex-wrap gap-2 items-center justify-between text-xs text-[#07263c]/70 font-medium">
+          <div className="flex flex-wrap items-center gap-3">
             {(recipe.prepTime || recipe.cookTime) && (
               <span className="flex items-center space-x-1">
                 <Clock className="w-3.5 h-3.5 text-[#07263c]" />

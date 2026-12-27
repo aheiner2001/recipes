@@ -55,6 +55,7 @@ export interface Recipe {
   updatedAt: number;
   isFavorite?: boolean;
   madeCount?: number;
+  madeByDeviceIds?: string[]; // Anonymous browser IDs; legacy counts remain intact.
   review?: MealReview;
 }
 

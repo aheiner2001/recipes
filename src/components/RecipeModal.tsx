@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Recipe } from '../types/recipe';
 import {
  X,
@@ -17,7 +17,7 @@ import {
 } from 'lucide-react';
 import { uploadRecipePhoto } from '../services/imageService';
 import { createRecipe, updateRecipe, getSavedAuthorNames, saveAuthorName, FOOD_EMOJIS } from '../services/recipeService';
-import { aiRecipeExtractor, AiExtractedRecipe } from '../services/aiRecipeService';
+import { aiRecipeExtractor, normalizeAiRecipe, AiExtractedRecipe } from '../services/aiRecipeService';
 import { fetchLinkPreview, parseUrlFallback, LinkPreviewData } from '../services/linkPreviewService';
 
 interface RecipeModalProps {
@@ -32,10 +32,23 @@ export const RecipeModal: React.FC<RecipeModalProps> = ({
  onSaved,
 }) => {
  const isEditing = !!recipe;
+ const savingRef = useRef(false);
+ const aiRequestRef = useRef(false);
+ const photoUploadRef = useRef(false);
+ const previewRequestRef = useRef(0);
+ const requestedLinkRef = useRef(recipe?.sourceUrl ? parseUrlFallback(recipe.sourceUrl).url : '');
+ const titleEditedRef = useRef(false);
+ const closeModal = () => { if (!savingRef.current) onClose(); };
+
+ useEffect(() => {
+   const previous = document.body.style.overflow;
+   document.body.style.overflow = 'hidden';
+   return () => { document.body.style.overflow = previous; };
+ }, []);
 
  useEffect(() => {
  const handleKeyDown = (e: KeyboardEvent) => {
- if (e.key === 'Escape') onClose();
+ if (e.key === 'Escape' && !savingRef.current) onClose();
  };
  window.addEventListener('keydown', handleKeyDown);
  return () => window.removeEventListener('keydown', handleKeyDown);
@@ -50,38 +63,46 @@ export const RecipeModal: React.FC<RecipeModalProps> = ({
  const [aiRawText, setAiRawText] = useState('');
  const [aiImageFile, setAiImageFile] = useState<File | null>(null);
  const [isGeneratingAi, setIsGeneratingAi] = useState(false);
+ const [isRetryingAi, setIsRetryingAi] = useState(false);
  const [showManualAi, setShowManualAi] = useState(false);
  const [aiJsonInput, setAiJsonInput] = useState('');
  const [aiCopied, setAiCopied] = useState(false);
  const [aiFilledNotice, setAiFilledNotice] = useState(false);
 
  const applyAiRecipeData = (data: AiExtractedRecipe) => {
- if (data.title) setTitle(String(data.title));
+ if (data.title) setTitle(data.title);
+ titleEditedRef.current = false;
  if (data.subtitle) setSubtitle(String(data.subtitle));
- if (data.category) setCategory(data.category as Recipe['category']);
+ if (data.category) setCategory(data.category);
  if (data.prepTime) setPrepTime(String(data.prepTime));
  if (data.cookTime) setCookTime(String(data.cookTime));
  if (data.servings) setServings(String(data.servings));
  if (data.storyNote) setStoryNote(String(data.storyNote));
  if (Array.isArray(data.ingredients) && data.ingredients.length > 0) {
- setIngredients(data.ingredients.map(String));
+ setIngredients(data.ingredients);
+ setBulkIngredientsText(data.ingredients.join('\n'));
  }
  if (Array.isArray(data.instructions) && data.instructions.length > 0) {
- setInstructions(data.instructions.map(String));
+ setInstructions(data.instructions);
+ setBulkInstructionsText(data.instructions.join('\n'));
  }
  };
 
  const handleGenerateWithAi = async () => {
+ if (aiRequestRef.current || savingRef.current) return;
  if (!aiRawText.trim() && !aiImageFile) {
  setError('Upload a recipe photo or paste recipe notes first.');
  return;
  }
+ aiRequestRef.current = true;
  setIsGeneratingAi(true);
+ setIsRetryingAi(false);
  setError(null);
  try {
  const data = await aiRecipeExtractor.extractFromInput({
  text: aiRawText,
  imageFile: aiImageFile,
+ onRetry: () => setIsRetryingAi(true),
  });
  applyAiRecipeData(data);
  setAiRawText('');
@@ -93,7 +114,9 @@ export const RecipeModal: React.FC<RecipeModalProps> = ({
  setError(`${msg} Try the Manual AI option below (copy the prompt into ChatGPT/Claude/Gemini and paste the response back).`);
  setShowManualAi(true);
  } finally {
+ aiRequestRef.current = false;
  setIsGeneratingAi(false);
+ setIsRetryingAi(false);
  }
  };
 
@@ -118,6 +141,7 @@ Valid categories: "Dinners", "Baking & Desserts", "Soups & Salads", "Breakfast",
  };
 
  const handleParseAiJson = () => {
+ if (aiRequestRef.current || savingRef.current) return;
  setError(null);
  try {
  const cleaned = aiJsonInput
@@ -125,7 +149,7 @@ Valid categories: "Dinners", "Baking & Desserts", "Soups & Salads", "Breakfast",
  .replace(/^```(?:json)?\s*/i, '')
  .replace(/\s*```$/, '')
  .trim();
- const data = JSON.parse(cleaned);
+ const data = normalizeAiRecipe(JSON.parse(cleaned));
  applyAiRecipeData(data);
  setAiJsonInput('');
  setAiFilledNotice(true);
@@ -143,7 +167,7 @@ Valid categories: "Dinners", "Baking & Desserts", "Soups & Salads", "Breakfast",
  title: recipe.title,
  description: recipe.subtitle || '',
  imageUrl: recipe.imageUrl,
- siteName: recipe.contributorName || 'Online Recipe',
+ siteName: parseUrlFallback(recipe.sourceUrl).siteName,
  url: recipe.sourceUrl,
  }
  : null
@@ -158,11 +182,14 @@ Valid categories: "Dinners", "Baking & Desserts", "Soups & Salads", "Breakfast",
  const [cookTime, setCookTime] = useState(recipe?.cookTime || '');
  const [servings, setServings] = useState(recipe?.servings || '');
  const [storyNote, setStoryNote] = useState(recipe?.storyNote || '');
- const savedAuthors = getSavedAuthorNames();
- const [contributorName, setContributorName] = useState(recipe?.contributorName || savedAuthors[0] || '');
+ const [savedAuthors] = useState(getSavedAuthorNames);
+ // A blank or anonymous existing recipe should remain blank until the editor
+ // explicitly chooses the contributor, not silently adopt this device's name.
+ const [contributorName, setContributorName] = useState(
+   recipe ? (recipe.contributorName === 'Anonymous' ? '' : recipe.contributorName || '') : savedAuthors[0] || ''
+ );
  const [imageUrl, setImageUrl] = useState(recipe?.imageUrl || '');
  const [emoji, setEmoji] = useState(recipe?.emoji || '');
- const [sourceUrl, setSourceUrl] = useState(recipe?.sourceUrl || '');
 
  // Ingredients and Instructions
  const [ingredients, setIngredients] = useState<string[]>(
@@ -188,31 +215,52 @@ Valid categories: "Dinners", "Baking & Desserts", "Soups & Salads", "Breakfast",
  const [isSaving, setIsSaving] = useState(false);
  const [error, setError] = useState<string | null>(null);
 
- // When user pastes a website link, auto-fetch preview
+ // Ignore duplicate paste/blur requests and stale responses from previous URLs.
  const handleLinkInputBlur = async (val: string) => {
- const raw = val.trim();
- if (!raw) return;
+   const raw = val.trim();
+   if (!raw) return;
+   const instant = parseUrlFallback(raw);
+   let url: URL;
+   try {
+     url = new URL(instant.url);
+     if (!['http:', 'https:'].includes(url.protocol) || !url.hostname) return;
+   } catch { return; }
+   if (requestedLinkRef.current === instant.url) return;
 
- // Instant local fallback
- const instant = parseUrlFallback(raw);
- setLinkPreview(instant);
- setTitle(instant.title);
- setSourceUrl(instant.url);
+   requestedLinkRef.current = instant.url;
+   const request = ++previewRequestRef.current;
+   setLinkPreview(instant);
+   if (!titleEditedRef.current) setTitle(instant.title);
+   setSubtitle(instant.description);
+   setImageUrl('');
+   setIsLoadingPreview(true);
 
- // Attempt rich preview
- setIsLoadingPreview(true);
- try {
- const rich = await fetchLinkPreview(raw);
- setLinkPreview(rich);
- if (rich.title) setTitle(rich.title);
- if (rich.description) setSubtitle(rich.description);
- if (rich.imageUrl) setImageUrl(rich.imageUrl);
- setSourceUrl(rich.url);
- } catch {
- // Keep instant preview
- } finally {
- setIsLoadingPreview(false);
- }
+   try {
+     const rich = await fetchLinkPreview(raw);
+     if (request !== previewRequestRef.current) return;
+     setLinkPreview(rich);
+     if (rich.title && !titleEditedRef.current) setTitle(rich.title);
+     if (rich.description) setSubtitle(rich.description);
+     if (rich.imageUrl) setImageUrl(rich.imageUrl);
+   } catch {
+     // The instant preview is still available.
+   } finally {
+     if (request === previewRequestRef.current) setIsLoadingPreview(false);
+   }
+ };
+
+ const handleWebsiteLinkChange = (value: string) => {
+   setWebsiteLink(value);
+   if (parseUrlFallback(value).url !== requestedLinkRef.current) {
+     // Invalidate an in-flight lookup as soon as the address changes.
+     previewRequestRef.current++;
+     requestedLinkRef.current = '';
+     setLinkPreview(null);
+     setIsLoadingPreview(false);
+     if (!titleEditedRef.current) setTitle('');
+     setSubtitle('');
+     setImageUrl('');
+   }
  };
 
  // Handlers for dynamic ingredients
@@ -256,7 +304,8 @@ Valid categories: "Dinners", "Baking & Desserts", "Soups & Salads", "Breakfast",
  // Handle Photo Upload
  const handlePhotoSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
  const file = e.target.files?.[0];
- if (!file) return;
+ if (!file || photoUploadRef.current || savingRef.current) return;
+ photoUploadRef.current = true;
 
  try {
  setIsUploadingImage(true);
@@ -267,172 +316,159 @@ Valid categories: "Dinners", "Baking & Desserts", "Soups & Salads", "Breakfast",
  console.error(err);
  setError('Could not process photo. Please try a different image.');
  } finally {
+ photoUploadRef.current = false;
  setIsUploadingImage(false);
  }
  };
 
- // Save handler
+ // All creation modes share exactly the same attribution and save guard.
  const handleSave = async (e: React.FormEvent) => {
- e.preventDefault();
+   e.preventDefault();
+   if (savingRef.current || photoUploadRef.current || aiRequestRef.current || activeTab === 'ai') return;
 
- if (activeTab === 'photo') {
- if (!title.trim()) {
- setError('Please enter a recipe title.');
- return;
- }
- if (!imageUrl.trim()) {
- setError('Please upload a photo of the recipe.');
- return;
- }
- setIsSaving(true);
- setError(null);
- try {
- const photoRecipeData = {
- title: title.trim(),
- subtitle: subtitle.trim(),
- category,
- sourceType: 'photo_note' as const,
- imageUrl: imageUrl.trim(),
- ...(emoji ? { emoji } : {}),
- storyNote: storyNote.trim(),
- contributorName: contributorName.trim() || 'Anonymous',
- ingredients: ['See recipe card photo above.'],
- instructions: ['Follow the steps on the uploaded recipe card photo.'],
- };
- if (isEditing && recipe?.id) {
- await updateRecipe(recipe.id, photoRecipeData);
- } else {
- await createRecipe(photoRecipeData);
- }
- onSaved();
- onClose();
- } catch (err: any) {
- setError(err.message || 'Could not save photo recipe.');
- } finally {
- setIsSaving(false);
- }
- return;
- }
+   let link: LinkPreviewData | undefined;
+   let finalTitle = title.trim();
+   if (activeTab === 'url') {
+     if (!websiteLink.trim()) {
+       setError('Please paste a recipe website address.');
+       return;
+     }
+     const fallback = parseUrlFallback(websiteLink);
+     try {
+       const parsedUrl = new URL(fallback.url);
+       if (!['http:', 'https:'].includes(parsedUrl.protocol)) throw new Error('Invalid protocol');
+     } catch {
+       setError('Please enter a valid website address.');
+       return;
+     }
+     link = linkPreview?.url === fallback.url ? linkPreview : fallback;
+     finalTitle = finalTitle || link.title;
+   }
+   if (!finalTitle) {
+     setError('Please enter a recipe title.');
+     return;
+   }
+   if (activeTab === 'photo' && !imageUrl.trim()) {
+     setError('Please upload a photo of the recipe.');
+     return;
+   }
 
- // If in Link mode, ensure we have a valid link
- if (activeTab === 'url') {
- const linkToSave = websiteLink.trim() || sourceUrl.trim();
- if (!linkToSave) {
- setError('Please paste a recipe website address.');
- return;
- }
+   const attribution = contributorName.trim();
+   const common = {
+     title: finalTitle,
+     subtitle: subtitle.trim() || link?.description || '',
+     category,
+     imageUrl: imageUrl.trim() || link?.imageUrl || '',
+     emoji,
+     storyNote: storyNote.trim(),
+     contributorName: attribution || 'Anonymous',
+     prepTime: prepTime.trim(),
+     cookTime: cookTime.trim(),
+     servings: servings.trim(),
+   };
+   const manualIngredients = (bulkIngredientsMode ? bulkIngredientsText.split('\n') : ingredients).map((s) => s.trim()).filter(Boolean);
+   const manualInstructions = (bulkInstructionsMode ? bulkInstructionsText.split('\n') : instructions).map((s) => s.trim()).filter(Boolean);
+   const recipeData: Omit<Recipe, 'id' | 'createdAt' | 'updatedAt'> =
+     activeTab === 'photo' ? {
+       ...common, sourceType: 'photo_note', sourceUrl: recipe?.sourceType === 'photo_note' ? recipe.sourceUrl || '' : '',
+       ingredients: recipe?.sourceType === 'photo_note' ? recipe.ingredients : ['See recipe card photo above.'],
+       instructions: recipe?.sourceType === 'photo_note' ? recipe.instructions : ['Follow the steps on the uploaded recipe card photo.'],
+     } : link ? {
+       ...common, sourceType: 'url', sourceUrl: link.url,
+       ingredients: recipe?.sourceType === 'url' ? recipe.ingredients : ['Visit link to view full ingredients and measurements.'],
+       instructions: recipe?.sourceType === 'url' ? recipe.instructions : ['Click the link button to open the full recipe on the original website.'],
+     } : {
+       ...common, sourceType: 'manual', sourceUrl: recipe?.sourceType === 'manual' ? recipe.sourceUrl || '' : '',
+       ingredients: manualIngredients.length ? manualIngredients : ['As desired'],
+       instructions: manualInstructions.length ? manualInstructions : ['Follow your favorite method or taste as you go!'],
+     };
 
- const preview = linkPreview || parseUrlFallback(linkToSave);
- const finalTitle = title.trim() || preview.title;
-
- setIsSaving(true);
- setError(null);
-
- try {
- const linkRecipeData = {
- title: finalTitle,
- subtitle: subtitle.trim() || preview.description,
- category,
- sourceType: 'url' as const,
- sourceUrl: preview.url,
- imageUrl: imageUrl.trim() || preview.imageUrl || '',
- ...(emoji ? { emoji } : {}),
- storyNote: storyNote.trim(),
- contributorName: contributorName.trim(),
- prepTime: prepTime.trim(),
- cookTime: cookTime.trim(),
- servings: servings.trim(),
- ingredients: ['Visit link to view full ingredients and measurements.'],
- instructions: ['Click the link button to open the full recipe on the original website.'],
- };
-
- if (isEditing && recipe?.id) {
- await updateRecipe(recipe.id, linkRecipeData);
- } else {
- await createRecipe(linkRecipeData);
- }
-
- onSaved();
- onClose();
- } catch (err: any) {
- console.error(err);
- setError('Could not save recipe link. Please check your internet connection.');
- } finally {
- setIsSaving(false);
- }
- return;
- }
-
- // Manual or Photo Recipe
- if (!title.trim()) {
- setError('Please give your recipe a name!');
- return;
- }
-
- let finalIngredients = bulkIngredientsMode
- ? bulkIngredientsText.split('\n').map((s) => s.trim()).filter(Boolean)
- : ingredients.map((s) => s.trim()).filter(Boolean);
-
- if (finalIngredients.length === 0) {
- finalIngredients = ['As desired'];
- }
-
- let finalInstructions = bulkInstructionsMode
- ? bulkInstructionsText.split('\n').map((s) => s.trim()).filter(Boolean)
- : instructions.map((s) => s.trim()).filter(Boolean);
-
- if (finalInstructions.length === 0) {
- finalInstructions = ['Follow your favorite method or taste as you go!'];
- }
-
- setIsSaving(true);
- setError(null);
-
- try {
- const recipeData = {
- title: title.trim(),
- subtitle: subtitle.trim(),
- category,
- prepTime: prepTime.trim(),
- cookTime: cookTime.trim(),
- servings: servings.trim(),
- storyNote: storyNote.trim(),
- contributorName: contributorName.trim() || 'The Goodmans',
- sourceType: sourceUrl ? ('url' as const) : ('manual' as const),
- sourceUrl: sourceUrl.trim(),
- imageUrl: imageUrl.trim(),
- ...(emoji ? { emoji } : {}),
- ingredients: finalIngredients,
- instructions: finalInstructions,
+   savingRef.current = true;
+   previewRequestRef.current++;
+   setIsLoadingPreview(false);
+   setIsSaving(true);
+   setError(null);
+   try {
+     if (isEditing && recipe?.id) {
+       await updateRecipe(recipe.id, recipeData);
+     } else {
+       await createRecipe(recipeData);
+     }
+     if (attribution && attribution.toLowerCase() !== 'anonymous') saveAuthorName(attribution);
+     onSaved();
+     onClose();
+   } catch (error) {
+     console.error('Could not save recipe:', error);
+     setError('Could not save recipe. Please check your internet connection and try again.');
+   } finally {
+     savingRef.current = false;
+     setIsSaving(false);
+   }
  };
 
- if (isEditing && recipe?.id) {
- await updateRecipe(recipe.id, recipeData);
- } else {
- await createRecipe(recipeData);
- }
-
- onSaved();
- onClose();
- } catch (err: any) {
- console.error(err);
- setError('Could not save recipe. Please check your internet connection.');
- } finally {
- setIsSaving(false);
- }
+ const changeTab = (next: typeof activeTab) => {
+   if (savingRef.current || aiRequestRef.current || photoUploadRef.current) return;
+   if (activeTab === 'url' && next !== 'url') {
+     previewRequestRef.current++;
+     setIsLoadingPreview(false);
+   }
+   setActiveTab(next);
+   setError(null);
  };
+
+ const renderContributorField = () => (
+   <div className="space-y-1.5">
+     <label htmlFor="recipe-contributor" className="block text-xs font-bold uppercase tracking-wider text-[#07263c]">
+       Added by (optional)
+     </label>
+     <input
+       id="recipe-contributor"
+       type="text"
+       placeholder="Your name (e.g. Aaron)"
+       value={contributorName}
+       onChange={(e) => setContributorName(e.target.value)}
+       className="w-full px-4 py-2.5 rounded-xl bg-white border border-[#d6d7d8] focus:outline-none focus:ring-2 focus:ring-[#07263c] text-sm text-[#07263c]"
+     />
+     {savedAuthors.length > 0 && (
+       <div className="flex flex-wrap gap-1.5 pt-1">
+         {savedAuthors.map((name) => (
+           <button key={name} type="button" aria-pressed={contributorName === name}
+             onClick={() => setContributorName(name)}
+             className={`px-3 py-1.5 min-h-9 text-xs font-medium rounded-xl border transition-colors ${contributorName === name ? 'bg-[#07263c] text-white border-[#07263c]' : 'bg-white text-[#07263c] border-[#07263c]/40 hover:border-[#07263c]'}`}>
+             {name}
+           </button>
+         ))}
+       </div>
+     )}
+   </div>
+ );
+
+ const renderCategoryField = () => (
+   <div className="space-y-1.5">
+     <label htmlFor="recipe-category" className="block text-xs font-bold uppercase tracking-wider text-[#07263c]">Category</label>
+     <select id="recipe-category" value={category} onChange={(e) => setCategory(e.target.value as Recipe['category'])}
+       className="w-full px-4 py-2.5 rounded-xl bg-white border border-[#07263c] focus:outline-none focus:ring-2 focus:ring-[#07263c] font-medium text-[#07263c] text-sm">
+       <option value="Dinners">🥘 Dinners</option>
+       <option value="Family Favorites">⭐ Family Favorites</option>
+       <option value="Baking & Desserts">🥖 Baking & Desserts</option>
+       <option value="Soups & Salads">🥗 Soups & Salads</option>
+       <option value="Breakfast">🥞 Breakfast</option>
+       <option value="Other">🍴 Other</option>
+     </select>
+   </div>
+ );
 
  return (
- <div className="fixed inset-0 z-50 overflow-y-auto bg-[#07263c]/60 backdrop-blur-sm flex items-center justify-center p-3 sm:p-6 animate-fadeIn">
- <div className="bg-[#ffffff] w-full max-w-3xl rounded-xl border border-[#07263c] overflow-hidden my-auto max-h-[92vh] flex flex-col">
+ <div className="fixed inset-0 z-50 overflow-y-auto overscroll-contain bg-[#07263c]/60 backdrop-blur-sm flex items-center justify-center p-3 sm:p-6 animate-fadeIn">
+ <div role="dialog" aria-modal="true" aria-labelledby="recipe-editor-title" className="bg-[#ffffff] w-full max-w-3xl rounded-xl border border-[#07263c] overflow-hidden my-auto max-h-[94dvh] flex flex-col">
  {/* Header */}
- <div className="bg-gradient-to-r from-[#ffffff] via-[#ffffff] to-[#f8fafb] px-6 py-5 border-b border-[#07263c] flex items-center justify-between sticky top-0 z-10">
+ <div className="bg-gradient-to-r from-[#ffffff] via-[#ffffff] to-[#f8fafb] px-4 sm:px-6 py-3 sm:py-5 border-b border-[#07263c] flex shrink-0 items-center justify-between sticky top-0 z-10">
  <div className="flex items-center space-x-3">
  <div className="w-10 h-10 rounded-xl bg-[#07263c]/20 border border-[#07263c] flex items-center justify-center text-[#07263c] font-bold text-xl ">
  {activeTab === 'url' ? '🔗' : '📖'}
  </div>
  <div>
- <h2 className="text-xl sm:text-2xl font-serif font-bold text-[#07263c]">
+ <h2 id="recipe-editor-title" className="text-xl sm:text-2xl font-serif font-bold text-[#07263c]">
  {isEditing
  ? 'Edit Recipe'
  : activeTab === 'url'
@@ -447,8 +483,9 @@ Valid categories: "Dinners", "Baking & Desserts", "Soups & Salads", "Breakfast",
  </div>
  </div>
  <button
- onClick={onClose}
- className="w-10 h-10 rounded-full flex items-center justify-center text-[#07263c]/50 hover:text-[#07263c] hover:bg-[#07263c]/20/50 transition-smooth"
+ onClick={closeModal}
+ disabled={isSaving}
+ className="w-11 h-11 shrink-0 rounded-full flex items-center justify-center text-[#07263c]/50 hover:text-[#07263c] hover:bg-[#07263c]/20/50 transition-smooth"
  aria-label="Close"
  >
  <X className="w-6 h-6" />
@@ -457,11 +494,13 @@ Valid categories: "Dinners", "Baking & Desserts", "Soups & Salads", "Breakfast",
 
  {/* Mode Selector Tabs */}
  {!isEditing && (
- <div className="px-6 pt-4 pb-2 bg-[#ffffff] border-b border-[#07263c]/50 flex flex-wrap gap-2">
+ <div className="px-3 sm:px-6 pt-3 pb-2 bg-[#ffffff] border-b border-[#07263c]/50 grid grid-cols-2 sm:flex sm:flex-wrap gap-2 shrink-0">
  <button
  type="button"
- onClick={() => setActiveTab('manual')}
- className={`flex items-center space-x-2 px-4 py-2.5 rounded-xl font-medium text-sm transition-smooth ${
+ onClick={() => changeTab('manual')}
+ disabled={isSaving || isGeneratingAi || isUploadingImage}
+ aria-pressed={activeTab === 'manual'}
+ className={`flex items-center justify-center gap-1.5 px-2 sm:px-4 min-h-11 py-2 rounded-xl font-medium text-xs sm:text-sm transition-colors disabled:opacity-50 ${
  activeTab === 'manual'
  ? 'bg-[#07263c] text-white '
  : 'bg-[#ffffff] text-[#07263c] hover:bg-[#07263c]/20/70'
@@ -473,8 +512,10 @@ Valid categories: "Dinners", "Baking & Desserts", "Soups & Salads", "Breakfast",
 
  <button
  type="button"
- onClick={() => setActiveTab('url')}
- className={`flex items-center space-x-2 px-4 py-2.5 rounded-xl font-medium text-sm transition-smooth ${
+ onClick={() => changeTab('url')}
+ disabled={isSaving || isGeneratingAi || isUploadingImage}
+ aria-pressed={activeTab === 'url'}
+ className={`flex items-center justify-center gap-1.5 px-2 sm:px-4 min-h-11 py-2 rounded-xl font-medium text-xs sm:text-sm transition-colors disabled:opacity-50 ${
  activeTab === 'url'
  ? 'bg-[#07263c] text-white '
  : 'bg-[#ffffff] text-[#07263c] hover:bg-[#07263c]/20/70'
@@ -486,8 +527,10 @@ Valid categories: "Dinners", "Baking & Desserts", "Soups & Salads", "Breakfast",
 
  <button
  type="button"
- onClick={() => setActiveTab('ai')}
- className={`flex items-center space-x-2 px-4 py-2.5 rounded-xl font-medium text-sm transition-smooth ${
+ onClick={() => changeTab('ai')}
+ disabled={isSaving || isGeneratingAi || isUploadingImage}
+ aria-pressed={activeTab === 'ai'}
+ className={`flex items-center justify-center gap-1.5 px-2 sm:px-4 min-h-11 py-2 rounded-xl font-medium text-xs sm:text-sm transition-colors disabled:opacity-50 ${
  activeTab === 'ai'
  ? 'bg-[#1b4332] text-white'
  : 'bg-[#ffffff] text-[#1b4332] hover:bg-[#1b4332]/10'
@@ -499,8 +542,10 @@ Valid categories: "Dinners", "Baking & Desserts", "Soups & Salads", "Breakfast",
 
  <button
  type="button"
- onClick={() => setActiveTab('photo')}
- className={`flex items-center space-x-2 px-4 py-2.5 rounded-xl font-medium text-sm transition-smooth ${
+ onClick={() => changeTab('photo')}
+ disabled={isSaving || isGeneratingAi || isUploadingImage}
+ aria-pressed={activeTab === 'photo'}
+ className={`flex items-center justify-center gap-1.5 px-2 sm:px-4 min-h-11 py-2 rounded-xl font-medium text-xs sm:text-sm transition-colors disabled:opacity-50 ${
  activeTab === 'photo'
  ? 'bg-[#07263c] text-white'
  : 'bg-[#ffffff] text-[#07263c] hover:bg-[#07263c]/20/70'
@@ -513,7 +558,7 @@ Valid categories: "Dinners", "Baking & Desserts", "Soups & Salads", "Breakfast",
  )}
 
  {/* Modal Body */}
- <div className="p-6 overflow-y-auto space-y-6 flex-1">
+ <div className="p-4 sm:p-6 overflow-y-auto overscroll-contain space-y-5 flex-1 min-h-0">
  {aiFilledNotice && activeTab === 'manual' && (
  <div className="p-4 rounded-xl bg-[#1b4332]/10 border border-[#1b4332]/40 text-[#1b4332] text-sm font-medium flex items-center justify-between gap-2">
  <span>✨ <strong>Filled in by AI!</strong> Review the recipe below and click <strong>Add to Cookbook</strong> to save.</span>
@@ -523,7 +568,7 @@ Valid categories: "Dinners", "Baking & Desserts", "Soups & Salads", "Breakfast",
  </div>
  )}
  {error && (
- <div className="p-4 rounded-xl bg-[#f8fafb] border border-[#07263c] text-[#07263c] text-sm flex items-center space-x-2">
+ <div role="alert" className="p-4 rounded-xl bg-[#f8fafb] border border-[#07263c] text-[#07263c] text-sm flex items-center space-x-2">
  <span>⚠️</span>
  <span>{error}</span>
  </div>
@@ -532,6 +577,7 @@ Valid categories: "Dinners", "Baking & Desserts", "Soups & Salads", "Breakfast",
  {/* TAB 3: WRITE WITH AI */}
  {activeTab === 'ai' ? (
  <div className="space-y-4">
+ {renderContributorField()}
  <div className="px-4 py-2.5 rounded-xl bg-[#c85a3a]/10 border border-[#c85a3a]/30 text-xs font-semibold text-[#c85a3a] flex items-center gap-2">
  <span>⚠️</span>
  <span>Work in Progress: This AI feature is still being tested and may occasionally miss details.</span>
@@ -554,6 +600,7 @@ Valid categories: "Dinners", "Baking & Desserts", "Soups & Salads", "Breakfast",
  type="file"
  accept="image/*"
  onChange={(e) => setAiImageFile(e.target.files?.[0] || null)}
+ disabled={isGeneratingAi}
  className="hidden"
  />
  </label>
@@ -561,6 +608,8 @@ Valid categories: "Dinners", "Baking & Desserts", "Soups & Salads", "Breakfast",
  <textarea
  rows={4}
  value={aiRawText}
+ disabled={isGeneratingAi}
+ aria-label="Recipe notes for AI"
  onChange={(e) => setAiRawText(e.target.value)}
  placeholder="...or paste messy recipe text / notes here"
  className="w-full px-3 py-2.5 rounded-xl bg-white border border-[#d6d7d8] focus:outline-none focus:border-[#1b4332] text-sm text-[#07263c]"
@@ -573,7 +622,7 @@ Valid categories: "Dinners", "Baking & Desserts", "Soups & Salads", "Breakfast",
  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#1b4332] hover:bg-[#133124] disabled:opacity-50 text-white text-sm font-semibold transition-smooth"
  >
  {isGeneratingAi ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
- <span>{isGeneratingAi ? 'Reading Recipe...' : 'Generate Recipe with AI'}</span>
+ <span>{isRetryingAi ? 'Retrying AI once...' : isGeneratingAi ? 'Reading Recipe...' : 'Generate Recipe with AI'}</span>
  </button>
  <p className="text-xs text-[#07263c]/70">
  Not working or out of free uses? Use the <strong>Manual AI</strong> option below instead.
@@ -605,6 +654,8 @@ Valid categories: "Dinners", "Baking & Desserts", "Soups & Salads", "Breakfast",
  <textarea
  rows={4}
  value={aiJsonInput}
+ disabled={isGeneratingAi}
+ aria-label="AI recipe JSON"
  onChange={(e) => setAiJsonInput(e.target.value)}
  placeholder="Paste JSON response from ChatGPT / Claude / Gemini here..."
  className="w-full px-3 py-2 rounded-xl bg-white border border-[#d6d7d8] text-xs font-mono text-[#07263c]"
@@ -612,7 +663,7 @@ Valid categories: "Dinners", "Baking & Desserts", "Soups & Salads", "Breakfast",
  <button
  type="button"
  onClick={handleParseAiJson}
- disabled={!aiJsonInput.trim()}
+ disabled={isGeneratingAi || !aiJsonInput.trim()}
  className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[#c85a3a] disabled:opacity-50 text-white text-xs font-semibold"
  >
  <Sparkles className="w-3.5 h-3.5" />
@@ -624,10 +675,11 @@ Valid categories: "Dinners", "Baking & Desserts", "Soups & Salads", "Breakfast",
  ) : activeTab === 'photo' ? (
  <form id="recipe-form" onSubmit={handleSave} className="space-y-5">
  <div className="space-y-1.5">
- <label className="block text-xs font-bold uppercase tracking-wider text-[#07263c]">
+ <label htmlFor="photo-recipe-title" className="block text-xs font-bold uppercase tracking-wider text-[#07263c]">
  Recipe Title *
  </label>
  <input
+ id="photo-recipe-title"
  type="text"
  required
  placeholder="e.g. Grandma's Sugar Cookies"
@@ -635,6 +687,10 @@ Valid categories: "Dinners", "Baking & Desserts", "Soups & Salads", "Breakfast",
  onChange={(e) => setTitle(e.target.value)}
  className="w-full px-4 py-2.5 rounded-xl bg-white border border-[#d6d7d8] focus:outline-none focus:border-[#07263c] text-sm text-[#07263c]"
  />
+ </div>
+ <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+ {renderContributorField()}
+ {renderCategoryField()}
  </div>
 
  <div className="space-y-1.5">
@@ -662,12 +718,17 @@ Valid categories: "Dinners", "Baking & Desserts", "Soups & Salads", "Breakfast",
  <input
  type="file"
  accept="image/*"
+ disabled={isUploadingImage || isSaving}
  onChange={handlePhotoSelect}
  className="hidden"
  />
  </label>
  )}
  </div>
+ </div>
+ <div className="space-y-1.5">
+   <label htmlFor="photo-recipe-note" className="block text-xs font-bold uppercase tracking-wider">Optional family note</label>
+   <textarea id="photo-recipe-note" rows={2} value={storyNote} onChange={(e) => setStoryNote(e.target.value)} className="w-full px-3 py-2.5 rounded-xl border border-[#07263c] text-sm" />
  </div>
  </form>
  ) : activeTab === 'url' ? (
@@ -683,27 +744,41 @@ Valid categories: "Dinners", "Baking & Desserts", "Soups & Salads", "Breakfast",
  <div className="relative">
  <input
  type="url"
+ aria-label="Recipe website address"
  required
  autoFocus
  placeholder="https://www.allrecipes.com/recipe/... or any food blog"
  value={websiteLink}
- onChange={(e) => setWebsiteLink(e.target.value)}
+ onChange={(e) => handleWebsiteLinkChange(e.target.value)}
  onBlur={(e) => handleLinkInputBlur(e.target.value)}
  onPaste={(e) => {
- const pasted = e.clipboardData.getData('text');
- if (pasted) {
- setTimeout(() => handleLinkInputBlur(pasted), 50);
+ const pasted = e.clipboardData.getData('text').trim();
+ if (/^https?:\/\/\S+$/i.test(pasted)) {
+   e.preventDefault();
+   handleWebsiteLinkChange(pasted);
+   void handleLinkInputBlur(pasted);
  }
  }}
  className="w-full px-4 py-3 rounded-xl bg-white border border-[#07263c] focus:outline-none focus:ring-2 focus:ring-[#07263c] text-sm text-[#07263c]"
  />
  {isLoadingPreview && (
- <div className="absolute right-3.5 top-1/2 -translate-y-1/2 flex items-center space-x-1.5 text-xs text-[#07263c] font-medium">
+ <div className="flex items-center gap-1.5 text-xs mt-2 text-[#07263c] font-medium">
  <Loader2 className="w-4 h-4 animate-spin" />
  <span>Loading preview...</span>
  </div>
  )}
  </div>
+ </div>
+
+ <div className="space-y-1.5">
+   <label htmlFor="link-recipe-title" className="block text-xs font-bold uppercase tracking-wider">Recipe title</label>
+   <input id="link-recipe-title" type="text" value={title}
+     onChange={(e) => { titleEditedRef.current = true; setTitle(e.target.value); }}
+     placeholder="Recipe title" className="w-full px-4 py-2.5 rounded-xl border border-[#07263c] text-sm" />
+ </div>
+ <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+   {renderContributorField()}
+   {renderCategoryField()}
  </div>
 
  {/* Embedded Site Preview Card */}
@@ -759,57 +834,6 @@ Valid categories: "Dinners", "Baking & Desserts", "Soups & Salads", "Breakfast",
  </div>
  )}
 
- {/* Category & Contributor Options */}
- <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 border-t border-[#07263c]">
- <div className="space-y-1.5">
- <label className="block text-xs font-bold uppercase tracking-wider text-[#07263c]">
- Category
- </label>
- <select
- value={category}
- onChange={(e) => setCategory(e.target.value as Recipe['category'])}
- className="w-full px-4 py-2.5 rounded-xl bg-white border border-[#07263c] focus:outline-none focus:ring-2 focus:ring-[#07263c] font-medium text-[#07263c] text-sm "
- >
- <option value="Dinners">🥘 Dinners</option>
- <option value="Family Favorites">⭐ Family Favorites</option>
- <option value="Baking & Desserts">🥖 Baking & Desserts</option>
- <option value="Soups & Salads">🥗 Soups & Salads</option>
- <option value="Breakfast">🥞 Breakfast</option>
- <option value="Other">🍴 Other</option>
- </select>
- </div>
-
- <div className="space-y-1.5">
- <label className="block text-xs font-bold uppercase tracking-wider text-[#07263c]">
- Added By
- </label>
- <input
- type="text"
- placeholder="Your name (e.g. Aaron)"
- value={contributorName}
- onChange={(e) => setContributorName(e.target.value)}
- onBlur={() => { if (contributorName.trim()) saveAuthorName(contributorName); }}
- className="w-full px-4 py-2.5 rounded-xl bg-white border border-[#d6d7d8] focus:outline-none focus:border-[#07263c] text-sm text-[#07263c]"
- />
- {savedAuthors.length > 0 && (
- <div className="flex flex-wrap gap-1.5 pt-1">
- {savedAuthors.map((name) => (
- <button
- key={name}
- type="button"
- onClick={() => setContributorName(name)}
- className={`px-2 py-0.5 text-xs font-medium rounded-xl border transition-smooth ${
- contributorName === name
- ? 'bg-[#07263c] text-[#ffffff] border-[#07263c]'
- : 'bg-[#ffffff] text-[#07263c] border-[#07263c]/40 hover:border-[#07263c]'
- }`}
- >
- {name}
- </button>
- ))}
- </div>
- )}
-
  {/* Food Icon / Emoji Picker (optional, great when no photo) */}
  <div className="space-y-1.5">
  <label className="block text-xs font-bold uppercase tracking-wider text-[#07263c]">
@@ -830,8 +854,6 @@ Valid categories: "Dinners", "Baking & Desserts", "Soups & Salads", "Breakfast",
  {em}
  </button>
  ))}
- </div>
- </div>
  </div>
  </div>
 
@@ -855,10 +877,11 @@ Valid categories: "Dinners", "Baking & Desserts", "Soups & Salads", "Breakfast",
  {/* Title & Category */}
  <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
  <div className="md:col-span-2 space-y-1.5">
- <label className="block text-xs font-bold uppercase tracking-wider text-[#07263c]">
+ <label htmlFor="manual-recipe-title" className="block text-xs font-bold uppercase tracking-wider text-[#07263c]">
  Recipe Title <span className="text-[#07263c]">*</span>
  </label>
  <input
+ id="manual-recipe-title"
  type="text"
  required
  placeholder="e.g. Mom's Famous Sunday Pot Roast"
@@ -868,24 +891,9 @@ Valid categories: "Dinners", "Baking & Desserts", "Soups & Salads", "Breakfast",
  />
  </div>
 
- <div className="space-y-1.5">
- <label className="block text-xs font-bold uppercase tracking-wider text-[#07263c]">
- Category
- </label>
- <select
- value={category}
- onChange={(e) => setCategory(e.target.value as Recipe['category'])}
- className="w-full px-4 py-3 rounded-xl bg-white border border-[#07263c] focus:outline-none focus:ring-2 focus:ring-[#07263c] font-medium text-[#07263c] "
- >
- <option value="Dinners">🥘 Dinners</option>
- <option value="Family Favorites">⭐ Family Favorites</option>
- <option value="Baking & Desserts">🥖 Baking & Desserts</option>
- <option value="Soups & Salads">🥗 Soups & Salads</option>
- <option value="Breakfast">🥞 Breakfast</option>
- <option value="Other">🍴 Other</option>
- </select>
+ {renderCategoryField()}
  </div>
- </div>
+ {renderContributorField()}
 
  {/* Subtitle / Description */}
  <div className="space-y-1.5">
@@ -955,6 +963,7 @@ Valid categories: "Dinners", "Baking & Desserts", "Soups & Salads", "Breakfast",
  type="file"
  accept="image/*"
  capture="environment"
+ disabled={isUploadingImage || isSaving}
  onChange={handlePhotoSelect}
  className="hidden"
  />
@@ -964,8 +973,8 @@ Valid categories: "Dinners", "Baking & Desserts", "Soups & Salads", "Breakfast",
  )}
  </div>
 
- {/* Times & Contributor */}
- <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+ {/* Cooking times and servings */}
+ <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
  <div>
  <label className="block text-xs font-medium text-[#07263c]/80 mb-1">
  ⏱️ Prep Time
@@ -999,18 +1008,6 @@ Valid categories: "Dinners", "Baking & Desserts", "Soups & Salads", "Breakfast",
  placeholder="e.g. 6 servings"
  value={servings}
  onChange={(e) => setServings(e.target.value)}
- className="w-full px-3 py-2 rounded-xl bg-white border border-[#07263c] text-sm focus:outline-none focus:ring-2 focus:ring-[#07263c]"
- />
- </div>
- <div>
- <label className="block text-xs font-medium text-[#07263c]/80 mb-1">
- ❤️ Contributor
- </label>
- <input
- type="text"
- placeholder="e.g. Mom, Grandma, etc."
- value={contributorName}
- onChange={(e) => setContributorName(e.target.value)}
  className="w-full px-3 py-2 rounded-xl bg-white border border-[#07263c] text-sm focus:outline-none focus:ring-2 focus:ring-[#07263c]"
  />
  </div>
@@ -1079,7 +1076,7 @@ Valid categories: "Dinners", "Baking & Desserts", "Soups & Salads", "Breakfast",
  placeholder="e.g. 2 cups all-purpose flour"
  value={ing}
  onChange={(e) => handleUpdateIngredient(idx, e.target.value)}
- className="flex-1 px-4 py-2.5 rounded-xl bg-white border border-[#07263c] text-sm focus:outline-none focus:ring-2 focus:ring-[#07263c]"
+ className="flex-1 min-w-0 px-4 py-2.5 rounded-xl bg-white border border-[#07263c] text-sm focus:outline-none focus:ring-2 focus:ring-[#07263c]"
  />
  <button
  type="button"
@@ -1152,7 +1149,7 @@ Valid categories: "Dinners", "Baking & Desserts", "Soups & Salads", "Breakfast",
  placeholder={`Describe step ${idx + 1}...`}
  value={step}
  onChange={(e) => handleUpdateInstruction(idx, e.target.value)}
- className="flex-1 px-4 py-2.5 rounded-xl bg-white border border-[#07263c] text-sm focus:outline-none focus:ring-2 focus:ring-[#07263c]"
+ className="flex-1 min-w-0 px-4 py-2.5 rounded-xl bg-white border border-[#07263c] text-sm focus:outline-none focus:ring-2 focus:ring-[#07263c]"
  />
  <button
  type="button"
@@ -1180,20 +1177,22 @@ Valid categories: "Dinners", "Baking & Desserts", "Soups & Salads", "Breakfast",
  </div>
 
  {/* Footer actions */}
- <div className="bg-[#f8fafb] px-6 py-4 border-t border-[#07263c] flex items-center justify-between sticky bottom-0 z-10">
+ <div className="bg-[#f8fafb] px-4 sm:px-6 py-3 sm:py-4 border-t border-[#07263c] flex items-center justify-between gap-2 shrink-0 sticky bottom-0 z-10">
  <button
  type="button"
- onClick={onClose}
+ onClick={closeModal}
+ disabled={isSaving}
  className="px-5 py-2.5 rounded-xl border border-[#07263c] bg-white hover:bg-[#f8fafb] text-[#07263c] font-medium text-sm transition-smooth"
  >
  Cancel
  </button>
 
+ {activeTab !== 'ai' && (
  <button
  type="submit"
  form="recipe-form"
- disabled={isSaving}
- className="px-6 py-2.5 rounded-xl bg-[#07263c] hover:bg-[#0b3959] active:scale-95 text-white font-semibold text-sm flex items-center space-x-2 hover: transition-smooth disabled:opacity-50"
+ disabled={isSaving || isUploadingImage}
+ className="px-3 sm:px-6 min-h-11 py-2.5 rounded-xl bg-[#07263c] hover:bg-[#0b3959] active:scale-95 text-white font-semibold text-sm flex items-center space-x-2 hover: transition-smooth disabled:opacity-50"
  >
  {isSaving ? (
  <>
@@ -1213,6 +1212,7 @@ Valid categories: "Dinners", "Baking & Desserts", "Soups & Salads", "Breakfast",
  </>
  )}
  </button>
+ )}
  </div>
  </div>
  </div>

@@ -9,10 +9,11 @@ import {
   query,
   orderBy,
   arrayUnion,
-  increment,
+  runTransaction,
   Unsubscribe
 } from 'firebase/firestore';
 import { db } from '../firebase';
+import { calculateMadeUpdate } from './madeStatus';
 import { Recipe, RecipeTip, DiscussionPost, CookingTip, MealReview } from '../types/recipe';
 
 /**
@@ -88,10 +89,13 @@ export class RecipeRepository extends FirestoreCollectionService<Recipe> {
     });
   }
 
-  async incrementMadeCount(recipeId: string): Promise<void> {
-    await updateDoc(doc(db, this.collectionName, recipeId), {
-      madeCount: increment(1),
-      updatedAt: Date.now(),
+  async setMadeStatus(recipeId: string, deviceId: string, made: boolean): Promise<void> {
+    const recipeRef = doc(db, this.collectionName, recipeId);
+    await runTransaction(db, async (transaction) => {
+      const snapshot = await transaction.get(recipeRef);
+      if (!snapshot.exists()) throw new Error('This recipe no longer exists.');
+      const update = calculateMadeUpdate(snapshot.data() as Recipe, deviceId, made);
+      if (update) transaction.update(recipeRef, { ...update, updatedAt: Date.now() });
     });
   }
 
@@ -134,7 +138,10 @@ export class AuthorPreferences {
   getSavedNames(): string[] {
     try {
       const raw = localStorage.getItem(this.storageKey);
-      return raw ? JSON.parse(raw) : [];
+      const names: unknown = raw ? JSON.parse(raw) : [];
+      return Array.isArray(names)
+        ? names.filter((name): name is string => typeof name === 'string' && !!name.trim() && name.toLowerCase() !== 'anonymous')
+        : [];
     } catch {
       return [];
     }
@@ -164,7 +171,7 @@ export const updateRecipe = (id: string, updates: Partial<Recipe>) => recipeRepo
 export const deleteRecipe = (id: string) => recipeRepository.delete(id);
 export const toggleFavorite = (r: Recipe) => recipeRepository.toggleFavorite(r);
 export const addRecipeTip = (id: string, tip: RecipeTip) => recipeRepository.addTip(id, tip);
-export const incrementMadeCount = (id: string) => recipeRepository.incrementMadeCount(id);
+export const setRecipeMade = (id: string, deviceId: string, made: boolean) => recipeRepository.setMadeStatus(id, deviceId, made);
 export const saveRecipeReview = (id: string, review: MealReview | null) => recipeRepository.saveReview(id, review);
 
 export const subscribeToDiscussion = (cb: (posts: DiscussionPost[]) => void) => discussionService.subscribe(cb);

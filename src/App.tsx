@@ -21,11 +21,11 @@ import {
  BookOpen,
  Heart,
  Sparkles,
- Utensils,
- Share2,
  ChefHat,
  MessageSquare,
- Send
+ Send,
+ Menu,
+ X
 } from 'lucide-react';
 
 export function App() {
@@ -40,6 +40,10 @@ export function App() {
  const [isAddEditModalOpen, setIsAddEditModalOpen] = useState(false);
  const [editingRecipe, setEditingRecipe] = useState<Recipe | null>(null);
  const [viewingRecipe, setViewingRecipe] = useState<Recipe | null>(null);
+ // Always resolve an open detail dialog against the current realtime snapshot.
+ const liveViewingRecipe = viewingRecipe?.id
+   ? recipes.find((r) => r.id === viewingRecipe.id) ?? null
+   : viewingRecipe;
 
  // Kitchen Board state
  const [activeView, setActiveView] = useState<'recipes' | 'board' | 'tips'>('recipes');
@@ -50,24 +54,16 @@ export function App() {
 
  // Cooking Tips state
  const [cookingTips, setCookingTips] = useState<CookingTip[]>([]);
- const [isScrolled, setIsScrolled] = useState(false);
  const [mobileExpanded, setMobileExpanded] = useState(false);
 
  useEffect(() => {
- const onScroll = () => {
- const y = window.scrollY;
- setIsScrolled((prev) => {
- if (!prev && y > 120) return true;
- if (prev && y < 20) {
- setMobileExpanded(false);
- return false;
- }
- return prev;
- });
- };
- window.addEventListener('scroll', onScroll, { passive: true });
- return () => window.removeEventListener('scroll', onScroll);
- }, []);
+   if (!mobileExpanded) return;
+   const onKeyDown = (event: KeyboardEvent) => {
+     if (event.key === 'Escape') setMobileExpanded(false);
+   };
+   window.addEventListener('keydown', onKeyDown);
+   return () => window.removeEventListener('keydown', onKeyDown);
+ }, [mobileExpanded]);
  const [tipAuthor, setTipAuthor] = useState(getSavedAuthorNames()[0] || '');
  const [tipText, setTipText] = useState('');
  const [tipMethod, setTipMethod] = useState('');
@@ -78,46 +74,6 @@ export function App() {
  useEffect(() => {
  const unsub = subscribeToDiscussion(setPosts);
  const unsubTips = subscribeToCookingTips(setCookingTips);
- const renderViewSwitcher = () => (
- <div className="flex flex-wrap items-center gap-2">
- <button
- type="button"
- onClick={() => setActiveView('recipes')}
- className={`inline-flex items-center gap-2 px-3.5 sm:px-4 py-2 rounded-xl border text-xs font-bold uppercase tracking-wider transition-smooth ${
- activeView === 'recipes'
- ? 'bg-[#07263c] text-[#ffffff] border-[#07263c] border-b-2 border-b-[#c85a3a]'
- : 'bg-[#f9f6f0] text-[#07263c] border-[#d6d7d8] hover:border-[#07263c]'
- }`}
- >
- Recipes ({recipes.length})
- </button>
- <button
- type="button"
- onClick={() => setActiveView('board')}
- className={`inline-flex items-center gap-2 px-3.5 sm:px-4 py-2 rounded-xl border text-xs font-bold uppercase tracking-wider transition-smooth ${
- activeView === 'board'
- ? 'bg-[#07263c] text-[#ffffff] border-[#07263c] border-b-2 border-b-[#c85a3a]'
- : 'bg-[#f9f6f0] text-[#07263c] border-[#d6d7d8] hover:border-[#07263c]'
- }`}
- >
- <MessageSquare className="w-3.5 h-3.5" />
- <span>Kitchen Board ({posts.length})</span>
- </button>
- <button
- type="button"
- onClick={() => setActiveView('tips')}
- className={`inline-flex items-center gap-2 px-3.5 sm:px-4 py-2 rounded-xl border text-xs font-bold uppercase tracking-wider transition-smooth ${
- activeView === 'tips'
- ? 'bg-[#1b4332] text-[#ffffff] border-[#1b4332] border-b-2 border-b-[#c85a3a]'
- : 'bg-[#f9f6f0] text-[#1b4332] border-[#d6d7d8] hover:border-[#1b4332]'
- }`}
- >
- <Sparkles className="w-3.5 h-3.5" />
- <span>Cooking Tips ({cookingTips.length})</span>
- </button>
- </div>
- );
-
  return () => {
  unsub();
  unsubTips();
@@ -193,11 +149,7 @@ export function App() {
  const filteredRecipes = recipes.filter((r) => {
  if (onlyFavorites && !r.isFavorite) return false;
 
-    if (selectedCategory === 'Family Favorites' && !r.isFavorite) {
-      return false;
-    } else if (selectedCategory !== 'All Recipes' && selectedCategory !== 'Family Favorites') {
-      if (r.category !== selectedCategory) return false;
-    }
+    if (selectedCategory !== 'All Recipes' && r.category !== selectedCategory) return false;
 
     if (reviewFilter === 'cheap-easy') {
       if (!r.review || r.review.ease < 4 || r.review.price < 4) return false;
@@ -208,7 +160,7 @@ export function App() {
     }
 
  if (searchQuery.trim()) {
- const q = searchQuery.toLowerCase();
+ const q = searchQuery.trim().toLowerCase();
  const inTitle = r.title.toLowerCase().includes(q);
  const inSubtitle = r.subtitle?.toLowerCase().includes(q);
  const inContributor = r.contributorName?.toLowerCase().includes(q);
@@ -221,188 +173,144 @@ export function App() {
  return true;
  });
 
+ const openView = (view: typeof activeView) => {
+   setActiveView(view);
+   setMobileExpanded(false);
+ };
+ const openAddRecipe = () => {
+   setMobileExpanded(false);
+   setEditingRecipe(null);
+   setIsAddEditModalOpen(true);
+ };
+
+ const renderSearch = (className: string) => (
+   <div className={`relative ${className}`}>
+     <Search aria-hidden="true" className="w-4 h-4 text-[#07263c]/50 absolute left-3.5 top-1/2 -translate-y-1/2" />
+     <input
+       type="search"
+       aria-label="Search recipes"
+       placeholder="Search ingredients, names..."
+       value={searchQuery}
+       onChange={(e) => setSearchQuery(e.target.value)}
+       onKeyDown={(e) => { if (e.key === 'Enter') setMobileExpanded(false); }}
+       className="w-full pl-9 pr-4 py-2.5 rounded-xl bg-white border border-[#07263c] text-sm text-[#07263c] placeholder-[#07263c]/60 focus:outline-none focus:ring-2 focus:ring-[#07263c]"
+     />
+   </div>
+ );
+
  const renderViewSwitcher = () => (
- <div className="flex flex-wrap items-center gap-2">
- <button
- type="button"
- onClick={() => setActiveView('recipes')}
- className={`inline-flex items-center gap-2 px-3.5 sm:px-4 py-2 rounded-xl border text-xs font-bold uppercase tracking-wider transition-smooth ${
- activeView === 'recipes'
- ? 'bg-[#07263c] text-[#ffffff] border-[#07263c] border-b-2 border-b-[#c85a3a]'
- : 'bg-[#f9f6f0] text-[#07263c] border-[#d6d7d8] hover:border-[#07263c]'
- }`}
- >
- Recipes ({recipes.length})
- </button>
- <button
- type="button"
- onClick={() => setActiveView('board')}
- className={`inline-flex items-center gap-2 px-3.5 sm:px-4 py-2 rounded-xl border text-xs font-bold uppercase tracking-wider transition-smooth ${
- activeView === 'board'
- ? 'bg-[#07263c] text-[#ffffff] border-[#07263c] border-b-2 border-b-[#c85a3a]'
- : 'bg-[#f9f6f0] text-[#07263c] border-[#d6d7d8] hover:border-[#07263c]'
- }`}
- >
- <MessageSquare className="w-3.5 h-3.5" />
- <span>Kitchen Board ({posts.length})</span>
- </button>
- <button
- type="button"
- onClick={() => setActiveView('tips')}
- className={`inline-flex items-center gap-2 px-3.5 sm:px-4 py-2 rounded-xl border text-xs font-bold uppercase tracking-wider transition-smooth ${
- activeView === 'tips'
- ? 'bg-[#1b4332] text-[#ffffff] border-[#1b4332] border-b-2 border-b-[#c85a3a]'
- : 'bg-[#f9f6f0] text-[#1b4332] border-[#d6d7d8] hover:border-[#1b4332]'
- }`}
- >
- <Sparkles className="w-3.5 h-3.5" />
- <span>Cooking Tips ({cookingTips.length})</span>
- </button>
- </div>
+   <nav aria-label="Cookbook sections" className="flex flex-wrap items-center gap-2">
+     {([
+       { id: 'recipes', label: `Recipes (${recipes.length})`, icon: BookOpen },
+       { id: 'board', label: `Kitchen Board (${posts.length})`, icon: MessageSquare },
+       { id: 'tips', label: `Cooking Tips (${cookingTips.length})`, icon: Sparkles },
+     ] as const).map(({ id, label, icon: Icon }) => (
+       <button
+         key={id}
+         type="button"
+         aria-pressed={activeView === id}
+         onClick={() => openView(id)}
+         className={`inline-flex items-center gap-2 px-3.5 sm:px-4 min-h-11 lg:min-h-0 py-2 rounded-xl border text-xs font-bold uppercase tracking-wider transition-colors ${activeView === id
+           ? id === 'tips' ? 'bg-[#1b4332] text-white border-[#1b4332] border-b-[#c85a3a]' : 'bg-[#07263c] text-white border-[#07263c] border-b-[#c85a3a]'
+           : 'bg-[#f9f6f0] text-[#07263c] border-[#d6d7d8] hover:border-[#07263c]'}`}
+       >
+         <Icon aria-hidden="true" className="w-3.5 h-3.5 shrink-0" />
+         {label}
+       </button>
+     ))}
+   </nav>
  );
 
  return (
  <div className="min-h-screen bg-[#ffffff] text-[#07263c] flex flex-col selection:bg-[#becfd7] selection:text-[#07263c]">
- {/* Warm Terracotta Top Accent Line */}
- <div className="h-[3px] w-full bg-[#c85a3a]" />
- {/* Main Header */}
- <header className="sticky top-0 z-30 bg-[#ffffff]/95 backdrop-blur-md border-b-2 border-[#07263c] transition-smooth">
- <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-2.5 sm:py-5 flex flex-col md:flex-row md:items-center md:justify-between gap-2.5 sm:gap-4">
- {/* Logo & Branding + Compact Mobile Add Button when scrolled */}
- <div className="flex items-center justify-between gap-2">
- <div className="flex items-center space-x-3 sm:space-x-4 min-w-0">
- <div className="w-9 h-9 sm:w-12 sm:h-12 rounded-xl border border-[#d6d7d8] bg-[#07263c] text-white flex items-center justify-center shrink-0">
- <ChefHat className="w-5 h-5 sm:w-7 sm:h-7" />
- </div>
- <div className="min-w-0">
- <h1 className="text-lg sm:text-3xl font-serif font-bold text-[#07263c] tracking-tight truncate">
- The Goodman Cookbook
- </h1>
- <p className="hidden sm:block text-xs sm:text-sm text-[#07263c]/70 font-medium">
- Collected recipes, notes & kitchen tips
- </p>
- </div>
- </div>
- {isScrolled && (
- <div className="md:hidden flex items-center gap-1.5 shrink-0">
- <button
- type="button"
- onClick={() => setMobileExpanded((v) => !v)}
- className="px-2.5 py-1.5 rounded-xl border border-[#d6d7d8] bg-[#f9f6f0] text-[#07263c] font-semibold text-xs shrink-0"
- >
- {mobileExpanded ? 'Hide' : 'Filters'}
- </button>
- <button
- onClick={() => {
- setEditingRecipe(null);
- setIsAddEditModalOpen(true);
- }}
- className="px-3 py-1.5 rounded-xl bg-[#07263c] text-white font-semibold text-xs flex items-center gap-1 shrink-0"
- >
- <Plus className="w-4 h-4 stroke-[2.5]" />
- <span>Add</span>
- </button>
- </div>
- )}
- </div>
+ {/* Keep a stable space below the fixed mobile header. Expanding the menu never changes page height. */}
+ <div aria-hidden="true" className="h-16 shrink-0 lg:hidden" />
+ <div aria-hidden="true" className="hidden lg:block h-[3px] w-full bg-[#c85a3a]" />
+ <header className="fixed inset-x-0 top-0 z-30 h-16 shrink-0 lg:h-auto lg:sticky bg-white border-b-2 border-[#07263c] max-lg:border-t-[3px] max-lg:border-t-[#c85a3a]">
+   <div className="max-w-7xl mx-auto h-full lg:h-auto px-3 sm:px-6 lg:px-8 lg:py-5 flex items-center justify-between gap-2 lg:gap-4">
+     <div className="flex items-center gap-2 lg:gap-4 min-w-0">
+       <div className="w-8 h-8 lg:w-12 lg:h-12 rounded-xl border border-[#d6d7d8] bg-[#07263c] text-white flex items-center justify-center shrink-0">
+         <ChefHat aria-hidden="true" className="w-5 h-5 lg:w-7 lg:h-7" />
+       </div>
+       <div className="min-w-0">
+         <h1 className="font-serif font-bold text-[#07263c] tracking-tight text-base leading-tight break-words lg:text-3xl">
+           <span className="lg:hidden">Goodman<br className="sm:hidden" /> <span>Cookbook</span></span>
+           <span className="hidden lg:inline">The Goodman Cookbook</span>
+         </h1>
+         <p className="hidden lg:block text-sm text-[#07263c]/70 font-medium">Collected recipes, notes & kitchen tips</p>
+       </div>
+     </div>
+     <div className="flex items-center gap-2 shrink-0">
+       {activeView === 'recipes' && renderSearch('hidden lg:block lg:w-64')}
+       <button
+         type="button"
+         aria-label={mobileExpanded ? 'Close cookbook menu' : 'Open cookbook menu'}
+         aria-expanded={mobileExpanded}
+         aria-controls="cookbook-menu"
+         onClick={() => setMobileExpanded((v) => !v)}
+         className="lg:hidden w-11 h-11 rounded-xl border border-[#d6d7d8] bg-[#f9f6f0] flex items-center justify-center"
+       >
+         {mobileExpanded ? <X aria-hidden="true" className="w-5 h-5" /> : <Menu aria-hidden="true" className="w-5 h-5" />}
+       </button>
+       <button type="button" onClick={openAddRecipe} className="min-h-11 px-3 lg:px-5 py-2.5 rounded-xl bg-[#07263c] hover:bg-[#0b3959] text-white font-semibold text-xs sm:text-sm lg:text-base flex items-center gap-1.5 lg:gap-2 shrink-0 transition-colors">
+         <Plus aria-hidden="true" className="w-4 h-4 lg:w-5 lg:h-5 stroke-[2.5]" />
+         <span>Add Recipe</span>
+       </button>
+     </div>
+   </div>
 
- {/* Quick Actions Bar */}
- <div className={`${isScrolled && !mobileExpanded ? 'hidden md:flex' : 'flex'} items-center space-x-3 self-stretch md:self-auto`}>
- {/* Search Box */}
- <div className="relative flex-1 md:w-64">
- <Search className="w-4 h-4 text-[#07263c]/50 absolute left-3.5 top-1/2 -translate-y-1/2" />
- <input
- type="text"
- placeholder="Search ingredients, names..."
- value={searchQuery}
- onChange={(e) => setSearchQuery(e.target.value)}
- className="w-full pl-9 pr-4 py-2.5 rounded-xl bg-white border border-[#07263c] text-xs sm:text-sm text-[#07263c] placeholder-[#07263c]/50 focus:outline-none focus:ring-2 focus:ring-[#07263c] "
- />
- </div>
-
- {/* Add Recipe Button (Big & Obvious for Parents) */}
- <button
- onClick={() => {
- setEditingRecipe(null);
- setIsAddEditModalOpen(true);
- }}
- className="px-5 py-2.5 rounded-xl bg-[#07263c] hover:bg-[#0b3959] active:scale-95 text-white font-semibold text-sm sm:text-base flex items-center space-x-2 hover: transition-smooth shrink-0"
- >
- <Plus className="w-5 h-5 stroke-[2.5]" />
- <span>Add Recipe</span>
- </button>
- </div>
- </div>
-
- {/* Nav Switcher inside Header */}
- <div className={`${isScrolled && !mobileExpanded ? 'hidden md:flex' : 'flex'} max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pb-3 flex-wrap items-center justify-between gap-2`}>
- {renderViewSwitcher()}
- </div>
-
- {/* Categories Bar */}
- {activeView === 'recipes' && (
- <div className={`${isScrolled && !mobileExpanded ? 'hidden md:flex' : 'flex'} max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pb-3 pt-1 flex-wrap items-center gap-2`}>
- {RECIPE_CATEGORIES.map((cat) => {
- const isActive = selectedCategory === cat && !onlyFavorites;
- return (
- <button
- key={cat}
- onClick={() => {
- setSelectedCategory(cat);
- setOnlyFavorites(false);
- }}
- className={`px-3 py-1.5 sm:px-4 sm:py-2 rounded-xl border text-xs sm:text-sm font-semibold whitespace-nowrap transition-smooth shrink-0 ${
- isActive
- ? 'bg-[#07263c] text-white border-[#07263c]'
- : 'bg-[#f9f6f0] hover:border-[#07263c] text-[#07263c] border-[#d6d7d8]'
- }`}
- >
- {cat}
- </button>
- );
- })}
-
-        <div className="h-6 w-px bg-[#07263c]/20 shrink-0 mx-1" />
-
-        {/* Optional Meal Review Filters */}
-        {[
-          { id: 'cheap-easy', label: 'Cheap & Easy' },
-          { id: 'quick', label: 'Quick' },
-          { id: 'takes-time', label: 'Takes Time' },
-        ].map((f) => {
-          const active = reviewFilter === f.id;
-          return (
-            <button
-              key={f.id}
-              onClick={() => setReviewFilter(active ? 'all' : (f.id as typeof reviewFilter))}
-              className={`px-3 py-2 rounded-xl border text-xs font-semibold whitespace-nowrap transition-smooth shrink-0 ${
-                active
-                  ? 'bg-[#1b4332] text-white border-[#1b4332]'
-                  : 'bg-[#f9f6f0] hover:border-[#07263c] text-[#07263c] border-[#d6d7d8]'
-              }`}
-            >
-              {f.label}
-            </button>
-          );
-        })}
-
-        <div className="h-6 w-px bg-[#07263c]/20 shrink-0 mx-1" />
-
-        {/* Quick Favorites Pill */}
- <button
- onClick={() => setOnlyFavorites(!onlyFavorites)}
- className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold whitespace-nowrap transition-smooth shrink-0 flex items-center space-x-1.5 ${
- onlyFavorites
- ? 'bg-[#07263c] text-white '
- : 'bg-white hover:bg-[#f8fafb] text-[#07263c] border border-[#07263c]'
- }`}
- >
- <Heart className={`w-3.5 h-3.5 ${onlyFavorites ? 'fill-current' : ''}`} />
- <span>Favorites ({recipes.filter((r) => r.isFavorite).length})</span>
- </button>
- </div>
- )}
+   {/* Mobile uses an overlay instead of a scroll-driven reflow. Desktop keeps the full navigation. */}
+   <div id="cookbook-menu" className={`${mobileExpanded ? 'block' : 'hidden'} lg:block max-lg:absolute max-lg:top-full max-lg:inset-x-0 max-lg:max-h-[calc(100dvh-4rem)] max-lg:overflow-y-auto max-lg:overscroll-contain max-lg:bg-white max-lg:border-b-2 max-lg:border-[#07263c] max-lg:shadow-lg`}>
+     {activeView === 'recipes' && renderSearch('lg:hidden mx-4 my-3')}
+     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-2 lg:pt-0 pb-3">
+       {renderViewSwitcher()}
+     </div>
+     {activeView === 'recipes' && (
+       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pb-3 pt-1 flex flex-wrap items-center gap-2">
+         {RECIPE_CATEGORIES.map((cat) => (
+           <button
+             key={cat}
+             type="button"
+             aria-pressed={selectedCategory === cat}
+             onClick={() => { setSelectedCategory(cat); setOnlyFavorites(false); setMobileExpanded(false); }}
+             className={`px-3 sm:px-4 py-2 min-h-11 lg:min-h-0 rounded-xl border text-xs sm:text-sm font-semibold whitespace-nowrap transition-colors ${selectedCategory === cat ? 'bg-[#07263c] text-white border-[#07263c]' : 'bg-[#f9f6f0] hover:border-[#07263c] text-[#07263c] border-[#d6d7d8]'}`}
+           >
+             {cat}
+           </button>
+         ))}
+         <div aria-hidden="true" className="hidden lg:block h-6 w-px bg-[#07263c]/20 shrink-0 mx-1" />
+         {([
+           { id: 'cheap-easy', label: 'Cheap & Easy' },
+           { id: 'quick', label: 'Quick' },
+           { id: 'takes-time', label: 'Takes Time' },
+         ] as const).map((f) => (
+           <button
+             key={f.id}
+             type="button"
+             aria-pressed={reviewFilter === f.id}
+             onClick={() => { setReviewFilter(reviewFilter === f.id ? 'all' : f.id); setMobileExpanded(false); }}
+             className={`px-3 py-2 min-h-11 lg:min-h-0 rounded-xl border text-xs font-semibold whitespace-nowrap transition-colors ${reviewFilter === f.id ? 'bg-[#1b4332] text-white border-[#1b4332]' : 'bg-[#f9f6f0] hover:border-[#07263c] text-[#07263c] border-[#d6d7d8]'}`}
+           >
+             {f.label}
+           </button>
+         ))}
+         <div aria-hidden="true" className="hidden lg:block h-6 w-px bg-[#07263c]/20 shrink-0 mx-1" />
+         <button
+           type="button"
+           aria-pressed={onlyFavorites}
+           onClick={() => { setOnlyFavorites(!onlyFavorites); setMobileExpanded(false); }}
+           className={`px-4 py-2 min-h-11 lg:min-h-0 rounded-xl border text-xs sm:text-sm font-semibold whitespace-nowrap transition-colors flex items-center gap-1.5 ${onlyFavorites ? 'bg-[#07263c] text-white border-[#07263c]' : 'bg-white hover:bg-[#f8fafb] text-[#07263c] border-[#07263c]'}`}
+         >
+           <Heart aria-hidden="true" className={`w-3.5 h-3.5 ${onlyFavorites ? 'fill-current' : ''}`} />
+           Favorites ({recipes.filter((r) => r.isFavorite).length})
+         </button>
+       </div>
+     )}
+   </div>
  </header>
+ {mobileExpanded && (
+   <button type="button" aria-label="Dismiss cookbook menu" onClick={() => setMobileExpanded(false)} className="fixed inset-x-0 top-16 bottom-0 z-20 bg-[#07263c]/20 lg:hidden" />
+ )}
 
  {/* Main Container */}
  {activeView === 'recipes' && (
@@ -445,6 +353,7 @@ export function App() {
  setSearchQuery('');
  setSelectedCategory('All Recipes');
  setOnlyFavorites(false);
+ setReviewFilter('all');
  }}
  className="px-4 py-2 bg-[#becfd7]/30 hover:bg-[#becfd7]/60 text-[#07263c] rounded-xl text-xs font-semibold transition-smooth"
  >
@@ -705,9 +614,10 @@ export function App() {
  </footer>
 
  {/* Detail Modal */}
- {viewingRecipe && (
+ {liveViewingRecipe && (
  <RecipeDetailModal
- recipe={viewingRecipe}
+ key={liveViewingRecipe.id || liveViewingRecipe.title}
+ recipe={liveViewingRecipe}
  onClose={() => setViewingRecipe(null)}
  onEdit={handleEditRecipe}
  onDelete={handleDeleteRecipe}
