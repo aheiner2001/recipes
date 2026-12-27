@@ -518,6 +518,10 @@ Valid categories: "Dinners", "Baking & Desserts", "Soups & Salads", "Breakfast",
  {/* TAB 3: WRITE WITH AI */}
  {activeTab === 'ai' ? (
  <div className="space-y-4">
+ <div className="px-4 py-2.5 rounded-xl bg-[#c85a3a]/10 border border-[#c85a3a]/30 text-xs font-semibold text-[#c85a3a] flex items-center gap-2">
+ <span>⚠️</span>
+ <span>Work in Progress: This AI feature is still being tested and may occasionally miss details.</span>
+ </div>
  <div className="p-4 rounded-xl bg-[#f9f6f0] border border-[#d6d7d8] space-y-3">
  <p className="text-xs font-bold uppercase tracking-wider text-[#1b4332]">
  Upload a Recipe Photo or Paste Notes
