@@ -4,7 +4,6 @@ import {
  subscribeToRecipes,
  toggleFavorite,
  deleteRecipe,
- createRecipe,
  subscribeToDiscussion,
  addDiscussionPost,
  deleteDiscussionPost,
@@ -13,7 +12,6 @@ import {
  getSavedAuthorNames,
  saveAuthorName
 } from './services/recipeService';
-import { INITIAL_SAMPLE_RECIPES } from './data/sampleRecipes';
 import { RecipeCard } from './components/RecipeCard';
 import { RecipeModal } from './components/RecipeModal';
 import { RecipeDetailModal } from './components/RecipeDetailModal';
@@ -165,19 +163,7 @@ export function App() {
 
  // Realtime subscription to Firebase Firestore
  useEffect(() => {
- let hasSeeded = false;
- const unsubscribe = subscribeToRecipes(async (items) => {
- // If the database is completely empty on initial fetch, seed with starter recipes
- if (items.length === 0 && !hasSeeded) {
- hasSeeded = true;
- try {
- for (const sample of INITIAL_SAMPLE_RECIPES) {
- await createRecipe(sample);
- }
- } catch (e) {
- console.warn('Could not auto-seed sample recipes:', e);
- }
- }
+ const unsubscribe = subscribeToRecipes((items) => {
  setRecipes(items);
  setLoading(false);
  });
