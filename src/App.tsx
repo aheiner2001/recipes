@@ -52,6 +52,13 @@ export function App() {
 
  // Cooking Tips state
  const [cookingTips, setCookingTips] = useState<CookingTip[]>([]);
+ const [isScrolled, setIsScrolled] = useState(false);
+
+ useEffect(() => {
+ const onScroll = () => setIsScrolled(window.scrollY > 50);
+ window.addEventListener('scroll', onScroll, { passive: true });
+ return () => window.removeEventListener('scroll', onScroll);
+ }, []);
  const [tipAuthor, setTipAuthor] = useState(getSavedAuthorNames()[0] || '');
  const [tipText, setTipText] = useState('');
  const [tipMethod, setTipMethod] = useState('');
@@ -262,15 +269,16 @@ export function App() {
  {/* Warm Terracotta Top Accent Line */}
  <div className="h-[3px] w-full bg-[#c85a3a]" />
  {/* Main Header */}
- <header className="md:sticky md:top-0 z-30 bg-[#ffffff]/95 backdrop-blur-md border-b-2 border-[#07263c]">
+ <header className="sticky top-0 z-30 bg-[#ffffff]/95 backdrop-blur-md border-b-2 border-[#07263c] transition-smooth">
  <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-2.5 sm:py-5 flex flex-col md:flex-row md:items-center md:justify-between gap-2.5 sm:gap-4">
- {/* Logo & Branding */}
- <div className="flex items-center space-x-3 sm:space-x-4">
+ {/* Logo & Branding + Compact Mobile Add Button when scrolled */}
+ <div className="flex items-center justify-between gap-2">
+ <div className="flex items-center space-x-3 sm:space-x-4 min-w-0">
  <div className="w-9 h-9 sm:w-12 sm:h-12 rounded-xl border border-[#d6d7d8] bg-[#07263c] text-white flex items-center justify-center shrink-0">
  <ChefHat className="w-5 h-5 sm:w-7 sm:h-7" />
  </div>
- <div>
- <h1 className="text-xl sm:text-3xl font-serif font-bold text-[#07263c] tracking-tight">
+ <div className="min-w-0">
+ <h1 className="text-lg sm:text-3xl font-serif font-bold text-[#07263c] tracking-tight truncate">
  The Goodman Cookbook
  </h1>
  <p className="hidden sm:block text-xs sm:text-sm text-[#07263c]/70 font-medium">
@@ -278,9 +286,22 @@ export function App() {
  </p>
  </div>
  </div>
+ {isScrolled && (
+ <button
+ onClick={() => {
+ setEditingRecipe(null);
+ setIsAddEditModalOpen(true);
+ }}
+ className="md:hidden px-3 py-1.5 rounded-xl bg-[#07263c] text-white font-semibold text-xs flex items-center gap-1 shrink-0"
+ >
+ <Plus className="w-4 h-4 stroke-[2.5]" />
+ <span>Add Recipe</span>
+ </button>
+ )}
+ </div>
 
  {/* Quick Actions Bar */}
- <div className="flex items-center space-x-3 self-stretch md:self-auto">
+ <div className={`${isScrolled ? 'hidden md:flex' : 'flex'} items-center space-x-3 self-stretch md:self-auto`}>
  {/* Search Box */}
  <div className="relative flex-1 md:w-64">
  <Search className="w-4 h-4 text-[#07263c]/50 absolute left-3.5 top-1/2 -translate-y-1/2" />
@@ -308,13 +329,13 @@ export function App() {
  </div>
 
  {/* Nav Switcher inside Header */}
- <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pb-3 flex flex-wrap items-center justify-between gap-2">
+ <div className={`${isScrolled ? 'hidden md:flex' : 'flex'} max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pb-3 flex-wrap items-center justify-between gap-2`}>
  {renderViewSwitcher()}
  </div>
 
  {/* Categories Bar */}
  {activeView === 'recipes' && (
- <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pb-3 pt-1 flex flex-wrap items-center gap-2">
+ <div className={`${isScrolled ? 'hidden md:flex' : 'flex'} max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pb-3 pt-1 flex-wrap items-center gap-2`}>
  {RECIPE_CATEGORIES.map((cat) => {
  const isActive = selectedCategory === cat && !onlyFavorites;
  return (

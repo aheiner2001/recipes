@@ -142,11 +142,11 @@ export const RecipeDetailModal: React.FC<RecipeDetailModalProps> = ({
  const isLinkRecipe = recipe.sourceType === 'url' && !!recipe.sourceUrl;
 
  return (
- <div className="fixed inset-0 z-50 overflow-y-auto bg-[#07263c]/60 backdrop-blur-sm flex items-center justify-center p-3 sm:p-6 animate-fadeIn">
- <div className="bg-[#ffffff] w-full max-w-4xl rounded-xl border border-[#07263c] overflow-hidden my-auto max-h-[94vh] flex flex-col">
+ <div className="fixed inset-0 z-50 bg-[#07263c]/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-6 animate-fadeIn">
+ <div className="bg-[#ffffff] w-full max-w-4xl rounded-t-2xl sm:rounded-xl border border-[#07263c] overflow-hidden h-[92dvh] sm:h-auto sm:max-h-[92vh] flex flex-col">
  {/* Sticky Actions Bar */}
- <div className="bg-[#f8fafb]/90 backdrop-blur-md px-6 py-3.5 border-b border-[#07263c] flex items-center justify-between sticky top-0 z-20">
- <div className="flex items-center space-x-2">
+ <div className="bg-[#f8fafb]/95 backdrop-blur-md px-3.5 sm:px-6 py-2.5 sm:py-3.5 border-b border-[#07263c] flex flex-wrap items-center justify-between gap-2 sticky top-0 z-20">
+ <div className="flex items-center flex-wrap gap-1.5 sm:gap-2">
  <span className="text-xs font-semibold px-3 py-1 rounded-full bg-[#becfd7]/30 text-[#07263c]">
  {recipe.category}
  </span>
@@ -157,7 +157,7 @@ export const RecipeDetailModal: React.FC<RecipeDetailModalProps> = ({
  )}
  </div>
 
- <div className="flex items-center space-x-2">
+ <div className="flex items-center flex-wrap gap-1.5 sm:gap-2">
  {/* Made This Counter */}
  <button
  type="button"
@@ -248,11 +248,11 @@ export const RecipeDetailModal: React.FC<RecipeDetailModalProps> = ({
  </div>
 
  {/* Scrollable Content */}
- <div className="p-6 sm:p-8 overflow-y-auto space-y-8 flex-1">
+ <div className="p-4 sm:p-8 overflow-y-auto space-y-5 sm:space-y-8 flex-1 min-w-0">
  {/* Top Banner: Image & Main Info */}
- <div className="grid grid-cols-1 md:grid-cols-12 gap-6 items-start">
+ <div className="grid grid-cols-1 md:grid-cols-12 gap-4 sm:gap-6 items-start">
  {recipe.imageUrl ? (
- <div className="md:col-span-5 rounded-xl overflow-hidden border border-[#07263c] bg-[#ffffff] aspect-square sm:aspect-4/3 md:aspect-square">
+ <div className="md:col-span-5 rounded-xl overflow-hidden border border-[#d6d7d8] bg-[#ffffff] aspect-[16/9] sm:aspect-[4/3] md:aspect-square">
  <img
  src={recipe.imageUrl}
  alt={recipe.title}
@@ -260,7 +260,7 @@ export const RecipeDetailModal: React.FC<RecipeDetailModalProps> = ({
  />
  </div>
  ) : isLinkRecipe ? (
- <div className="md:col-span-5 rounded-xl overflow-hidden border border-[#07263c] bg-gradient-to-br from-[#ffffff] to-[#becfd7]/40 aspect-square flex flex-col items-center justify-center p-6 text-center">
+ <div className="md:col-span-5 rounded-xl overflow-hidden border border-[#d6d7d8] bg-gradient-to-br from-[#ffffff] to-[#becfd7]/40 aspect-[16/9] sm:aspect-[4/3] md:aspect-square flex flex-col items-center justify-center p-6 text-center">
  <Globe className="w-14 h-14 text-[#07263c] mb-2" />
  <span className="text-sm font-semibold text-[#07263c]">
  {recipe.contributorName || 'Website Bookmark'}
@@ -268,7 +268,7 @@ export const RecipeDetailModal: React.FC<RecipeDetailModalProps> = ({
  </div>
  ) : null}
 
- <div className={`${recipe.imageUrl || isLinkRecipe ? 'md:col-span-7' : 'md:col-span-12'} space-y-4`}>
+ <div className={`${recipe.imageUrl || isLinkRecipe ? 'md:col-span-7' : 'md:col-span-12'} space-y-4 min-w-0`}>
  <div>
  <h1 className="text-2xl sm:text-3xl lg:text-4xl font-serif font-bold text-[#07263c] tracking-tight leading-snug">
  {recipe.title}
