@@ -365,11 +365,11 @@ export function App() {
  )}
 
  {activeView === 'board' && (
- <section className="flex-1 max-w-3xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6">
- <div className="bg-[#f8fafb] border border-[#d6d7d8] rounded-xl flex flex-col h-[65vh] min-h-[420px]">
+ <section aria-label="Kitchen chat" className="flex-1 min-w-0 max-w-3xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6">
+ <div className="bg-[#f8fafb] border border-[#d6d7d8] rounded-xl flex flex-col min-w-0 w-full h-[65vh] supports-[height:1dvh]:h-[65dvh] min-h-[420px] overflow-hidden">
  {/* Chat Header */}
- <div className="px-4 py-3 border-b-2 border-[#07263c] bg-[#ffffff] flex flex-wrap items-center justify-between gap-2">
- <div className="flex items-center gap-2">
+ <div className="px-4 py-3 border-b-2 border-[#07263c] bg-[#ffffff] shrink-0 min-w-0 flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center justify-between gap-2">
+ <div className="flex items-center gap-2 min-w-0">
  <MessageSquare className="w-4 h-4 text-[#07263c]" />
  <h2 className="text-sm font-bold uppercase tracking-wider text-[#07263c]">
  Kitchen Chat
@@ -377,12 +377,13 @@ export function App() {
  </div>
  {recipes.length > 0 && (
  <select
+ aria-label="Tag a recipe (optional)"
  value={taggedRecipe?.id || ''}
  onChange={(e) => {
  const found = recipes.find((r) => r.id === e.target.value);
  setTaggedRecipe(found?.id ? { id: found.id, title: found.title } : null);
  }}
- className="px-2.5 py-1 rounded-xl bg-white border border-[#07263c] text-xs text-[#07263c]"
+ className="w-full min-w-0 max-w-full sm:w-auto sm:max-w-[65%] truncate min-h-11 sm:min-h-0 px-2.5 py-1 rounded-xl bg-white border border-[#07263c] text-xs text-[#07263c]"
  >
  <option value="">Tag a recipe (optional)</option>
  {recipes.map((r) => (
@@ -393,7 +394,7 @@ export function App() {
  </div>
 
  {/* Chat Messages */}
- <div className="flex-1 overflow-y-auto p-4 space-y-3 flex flex-col-reverse">
+ <div className="flex-1 min-h-0 min-w-0 overflow-y-auto overscroll-contain p-3 sm:p-4 gap-3 flex flex-col-reverse">
  {posts.length === 0 ? (
  <p className="text-sm text-[#07263c]/60 italic text-center my-auto">
  No messages yet. Say hello or ask a cooking question!
@@ -402,17 +403,17 @@ export function App() {
  posts.map((post) => {
  const isMe = boardAuthor.trim() && post.author.toLowerCase() === boardAuthor.trim().toLowerCase();
  return (
- <div key={post.id} className={`flex flex-col ${isMe ? 'items-end' : 'items-start'}`}>
+ <div key={post.id} className={`flex flex-col min-w-0 shrink-0 ${isMe ? 'items-end' : 'items-start'}`}>
  <div
- className={`max-w-[82%] px-3.5 py-2.5 rounded-xl border border-[#d6d7d8] space-y-1.5 ${
+ className={`min-w-0 max-w-[90%] sm:max-w-[82%] px-3.5 py-2.5 rounded-xl border border-[#d6d7d8] space-y-1.5 ${
  isMe ? 'bg-[#07263c] text-[#ffffff]' : 'bg-white text-[#07263c]'
  }`}
  >
- <div className="flex items-center justify-between gap-4 text-[11px]">
- <span className={`font-bold ${isMe ? 'text-[#becfd7]' : 'text-[#07263c]'}`}>
+ <div className="flex items-start justify-between gap-2 min-w-0 text-[11px]">
+ <span className={`min-w-0 flex-1 [overflow-wrap:anywhere] font-bold ${isMe ? 'text-[#becfd7]' : 'text-[#07263c]'}`}>
  {post.author}
  </span>
- <div className="flex items-center gap-2">
+ <div className="flex items-center gap-2 shrink-0">
  <span className={isMe ? 'text-[#ffffff]/60' : 'text-[#07263c]/50'}>
  {new Date(post.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
  </span>
@@ -433,7 +434,7 @@ export function App() {
  )}
  </div>
  </div>
- <p className="text-sm leading-relaxed">{post.text}</p>
+ <p className="text-sm leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]">{post.text}</p>
  {post.recipeId && post.recipeTitle && (
  <button
  type="button"
@@ -441,9 +442,9 @@ export function App() {
  const found = recipes.find((r) => r.id === post.recipeId);
  if (found) setViewingRecipe(found);
  }}
- className="inline-flex items-center gap-1 px-2 py-0.5 rounded-xl bg-[#becfd7] border border-[#07263c] text-[11px] font-bold text-[#07263c] hover:bg-[#07263c] hover:text-white transition-smooth"
+ className="inline-flex max-w-full min-w-0 items-center text-left gap-1 px-2 py-0.5 rounded-xl bg-[#becfd7] border border-[#07263c] text-[11px] font-bold text-[#07263c] hover:bg-[#07263c] hover:text-white transition-smooth"
  >
- Recipe: {post.recipeTitle}
+ <span className="min-w-0 [overflow-wrap:anywhere]">Recipe: {post.recipeTitle}</span>
  </button>
  )}
  </div>
@@ -454,34 +455,34 @@ export function App() {
  </div>
 
  {/* Chat Composer */}
- <form onSubmit={handleAddBoardPost} className="p-3 border-t-2 border-[#07263c] bg-[#ffffff] space-y-2">
+ <form onSubmit={handleAddBoardPost} className="shrink-0 min-w-0 p-3 border-t-2 border-[#07263c] bg-[#ffffff] space-y-2">
  {taggedRecipe && (
- <div className="inline-flex items-center gap-2 px-2.5 py-0.5 rounded-xl bg-[#becfd7]/30 border border-[#07263c] text-xs font-bold text-[#07263c]">
- <span>Tagged: {taggedRecipe.title}</span>
- <button type="button" onClick={() => setTaggedRecipe(null)} className="text-[#07263c] hover:underline">
+ <div className="inline-flex max-w-full min-w-0 items-center gap-2 px-2.5 py-0.5 rounded-xl bg-[#becfd7]/30 border border-[#07263c] text-xs font-bold text-[#07263c]">
+ <span title={taggedRecipe.title} className="min-w-0 line-clamp-2 [overflow-wrap:anywhere]">Tagged: {taggedRecipe.title}</span>
+ <button type="button" aria-label="Remove recipe tag" onClick={() => setTaggedRecipe(null)} className="shrink-0 p-1 text-[#07263c] hover:underline">
  ×
  </button>
  </div>
  )}
- <div className="flex flex-col sm:flex-row gap-2">
+ <div className="flex min-w-0 flex-col sm:flex-row gap-2">
  <input
  type="text"
  placeholder="Your name"
  value={boardAuthor}
  onChange={(e) => setBoardAuthor(e.target.value)}
- className="sm:w-32 px-3 py-2 rounded-xl bg-white border border-[#d6d7d8] text-sm text-[#07263c] focus:outline-none focus:border-[#07263c]"
+ className="w-full min-w-0 sm:w-32 sm:shrink-0 px-3 py-2 rounded-xl bg-white border border-[#d6d7d8] text-sm text-[#07263c] focus:outline-none focus:border-[#07263c]"
  />
  <input
  type="text"
  placeholder="Type a message..."
  value={boardText}
  onChange={(e) => setBoardText(e.target.value)}
- className="flex-1 px-3 py-2 rounded-xl bg-white border border-[#d6d7d8] text-sm text-[#07263c] focus:outline-none focus:border-[#07263c]"
+ className="w-full min-w-0 sm:w-0 sm:flex-1 px-3 py-2 rounded-xl bg-white border border-[#d6d7d8] text-sm text-[#07263c] focus:outline-none focus:border-[#07263c]"
  />
  <button
  type="submit"
  disabled={!boardText.trim()}
- className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-[#07263c] border border-[#d6d7d8] text-white text-sm font-bold hover:bg-[#0b3959] disabled:opacity-50 transition-smooth"
+ className="inline-flex shrink-0 min-h-11 sm:min-h-0 items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-[#07263c] border border-[#d6d7d8] text-white text-sm font-bold hover:bg-[#0b3959] disabled:opacity-50 transition-smooth"
  >
  <Send className="w-4 h-4" />
  <span>Send</span>
@@ -493,7 +494,7 @@ export function App() {
  )}
 
  {activeView === 'tips' && (
- <section className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+ <section aria-label="Cooking tips" className="min-w-0 w-full max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
  <form onSubmit={handleAddCookingTip} className="p-4 rounded-xl bg-[#f8fafb] border border-[#d6d7d8] space-y-3">
  <p className="text-xs font-bold uppercase tracking-wider text-[#07263c]">
  Add a cooking tip (all tags optional)
@@ -504,51 +505,52 @@ export function App() {
  placeholder="Method (e.g. Air Fryer)"
  value={tipMethod}
  onChange={(e) => setTipMethod(e.target.value)}
- className="px-3 py-1.5 rounded-xl bg-white border border-[#07263c] text-xs text-[#07263c] focus:outline-none focus:border-[#07263c]"
+ className="w-full min-w-0 px-3 py-1.5 rounded-xl bg-white border border-[#07263c] text-xs text-[#07263c] focus:outline-none focus:border-[#07263c]"
  />
  <input
  type="text"
  placeholder="Food (e.g. Chicken)"
  value={tipFood}
  onChange={(e) => setTipFood(e.target.value)}
- className="px-3 py-1.5 rounded-xl bg-white border border-[#07263c] text-xs text-[#07263c] focus:outline-none focus:border-[#07263c]"
+ className="w-full min-w-0 px-3 py-1.5 rounded-xl bg-white border border-[#07263c] text-xs text-[#07263c] focus:outline-none focus:border-[#07263c]"
  />
  <input
  type="text"
  placeholder="Temp / Time (e.g. 400°F · 18m)"
  value={tipTempTime}
  onChange={(e) => setTipTempTime(e.target.value)}
- className="px-3 py-1.5 rounded-xl bg-white border border-[#07263c] text-xs text-[#07263c] focus:outline-none focus:border-[#07263c]"
+ className="w-full min-w-0 px-3 py-1.5 rounded-xl bg-white border border-[#07263c] text-xs text-[#07263c] focus:outline-none focus:border-[#07263c]"
  />
  </div>
- <div className="flex flex-col sm:flex-row gap-2">
+ <div className="flex min-w-0 flex-col sm:flex-row gap-2">
  <input
  type="text"
  placeholder="Your name"
  value={tipAuthor}
  onChange={(e) => setTipAuthor(e.target.value)}
- className="sm:w-32 px-3 py-2 rounded-xl bg-white border border-[#d6d7d8] text-sm text-[#07263c] focus:outline-none focus:border-[#07263c]"
+ className="w-full min-w-0 sm:w-32 sm:shrink-0 px-3 py-2 rounded-xl bg-white border border-[#d6d7d8] text-sm text-[#07263c] focus:outline-none focus:border-[#07263c]"
  />
  <input
  type="text"
  placeholder="Share a tip or alternative..."
  value={tipText}
  onChange={(e) => setTipText(e.target.value)}
- className="flex-1 px-3 py-2 rounded-xl bg-white border border-[#d6d7d8] text-sm text-[#07263c] focus:outline-none focus:border-[#07263c]"
+ className="w-full min-w-0 sm:w-0 sm:flex-1 px-3 py-2 rounded-xl bg-white border border-[#d6d7d8] text-sm text-[#07263c] focus:outline-none focus:border-[#07263c]"
  />
  <button
  type="submit"
  disabled={!tipText.trim()}
- className="px-4 py-2 rounded-xl bg-[#c85a3a] text-white text-sm font-bold hover:bg-[#b0482a] disabled:opacity-50 transition-smooth"
+ className="shrink-0 px-4 py-2 rounded-xl bg-[#c85a3a] text-white text-sm font-bold hover:bg-[#b0482a] disabled:opacity-50 transition-smooth"
  >
  Add Tip
  </button>
  </div>
  {recipes.length > 0 && (
  <select
+ aria-label="Optional: link an alternative recipe"
  value={tipLinkedRecipeId}
  onChange={(e) => setTipLinkedRecipeId(e.target.value)}
- className="w-full px-3 py-1.5 rounded-xl bg-white border border-[#07263c]/60 text-xs text-[#07263c]"
+ className="w-full max-w-full min-w-0 truncate px-3 py-1.5 rounded-xl bg-white border border-[#07263c]/60 text-xs text-[#07263c]"
  >
  <option value="">Optional: link an alternative recipe...</option>
  {recipes.map((r) => (
@@ -565,21 +567,21 @@ export function App() {
  </p>
  ) : (
  cookingTips.map((tip) => (
- <div key={tip.id} className="p-4 rounded-xl bg-[#f8fafb] border border-[#d6d7d8] space-y-2">
+ <div key={tip.id} className="min-w-0 p-4 rounded-xl bg-[#f8fafb] border border-[#d6d7d8] space-y-2 [overflow-wrap:anywhere]">
  <div className="flex flex-wrap items-center gap-1.5">
- <span className="text-xs font-bold text-[#c85a3a] mr-1">{tip.author}</span>
+ <span className="min-w-0 max-w-full text-xs font-bold text-[#c85a3a] mr-1">{tip.author}</span>
  {tip.method && (
- <span className="px-2 py-0.5 rounded-xl bg-[#1b4332]/10 border border-[#1b4332]/30 text-xs font-semibold text-[#1b4332]">
+ <span className="min-w-0 max-w-full px-2 py-0.5 rounded-xl bg-[#1b4332]/10 border border-[#1b4332]/30 text-xs font-semibold text-[#1b4332]">
  {tip.method}
  </span>
  )}
  {tip.food && (
- <span className="px-2 py-0.5 rounded-xl bg-[#becfd7]/50 border border-[#07263c] text-xs font-semibold text-[#07263c]">
+ <span className="min-w-0 max-w-full px-2 py-0.5 rounded-xl bg-[#becfd7]/50 border border-[#07263c] text-xs font-semibold text-[#07263c]">
  {tip.food}
  </span>
  )}
  {tip.tempTime && (
- <span className="px-2 py-0.5 rounded-xl bg-white border border-[#07263c] text-xs font-semibold text-[#07263c]">
+ <span className="min-w-0 max-w-full px-2 py-0.5 rounded-xl bg-white border border-[#07263c] text-xs font-semibold text-[#07263c]">
  {tip.tempTime}
  </span>
  )}
@@ -592,9 +594,9 @@ export function App() {
  const found = recipes.find((r) => r.id === tip.linkedRecipeId);
  if (found) setViewingRecipe(found);
  }}
- className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-[#becfd7]/40 border border-[#07263c] text-xs font-bold text-[#07263c] hover:bg-[#becfd7]/70 transition-smooth"
+ className="inline-flex max-w-full min-w-0 text-left items-center gap-1 px-2.5 py-1 rounded-xl bg-[#becfd7]/40 border border-[#07263c] text-xs font-bold text-[#07263c] hover:bg-[#becfd7]/70 transition-smooth"
  >
- Alternative Recipe: {tip.linkedRecipeTitle}
+ <span className="min-w-0 [overflow-wrap:anywhere]">Alternative Recipe: {tip.linkedRecipeTitle}</span>
  </button>
  )}
  </div>

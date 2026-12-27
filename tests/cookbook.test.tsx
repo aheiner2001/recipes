@@ -6,7 +6,7 @@ import { App } from '../src/App';
 import { RecipeModal } from '../src/components/RecipeModal';
 import { RecipeDetailModal } from '../src/components/RecipeDetailModal';
 import { aiRecipeExtractor } from '../src/services/aiRecipeService';
-import type { Recipe } from '../src/types/recipe';
+import type { Recipe, DiscussionPost, CookingTip } from '../src/types/recipe';
 
 const mock = vi.hoisted(() => ({
   createRecipe: vi.fn(),
@@ -16,6 +16,9 @@ const mock = vi.hoisted(() => ({
   uploadRecipePhoto: vi.fn(),
   listener: undefined as undefined | ((items: Recipe[]) => void),
   recipes: [] as Recipe[],
+  posts: [] as DiscussionPost[],
+  tips: [] as CookingTip[],
+  addDiscussionPost: vi.fn(),
 }));
 vi.mock('../src/services/recipeService', () => ({
   createRecipe: mock.createRecipe,
@@ -26,9 +29,9 @@ vi.mock('../src/services/recipeService', () => ({
   FOOD_EMOJIS: ['🍳'],
   getRecipeEmoji: () => '🍳',
   subscribeToRecipes: (callback: (items: Recipe[]) => void) => { mock.listener = callback; callback(mock.recipes); return () => {}; },
-  subscribeToDiscussion: (callback: (items: unknown[]) => void) => { callback([]); return () => {}; },
-  subscribeToCookingTips: (callback: (items: unknown[]) => void) => { callback([]); return () => {}; },
-  toggleFavorite: vi.fn(), deleteRecipe: vi.fn(), addDiscussionPost: vi.fn(), deleteDiscussionPost: vi.fn(),
+  subscribeToDiscussion: (callback: (items: DiscussionPost[]) => void) => { callback(mock.posts); return () => {}; },
+  subscribeToCookingTips: (callback: (items: CookingTip[]) => void) => { callback(mock.tips); return () => {}; },
+  toggleFavorite: vi.fn(), deleteRecipe: vi.fn(), addDiscussionPost: mock.addDiscussionPost, deleteDiscussionPost: vi.fn(),
   addCookingTip: vi.fn(), addRecipeTip: vi.fn(),
 }));
 vi.mock('../src/services/imageService', () => ({ uploadRecipePhoto: mock.uploadRecipePhoto }));
@@ -47,6 +50,9 @@ const detailProps = { onClose: vi.fn(), onEdit: vi.fn(), onDelete: vi.fn() };
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mock.posts = [];
+  mock.tips = [];
+  mock.addDiscussionPost.mockResolvedValue('new-post');
   mock.createRecipe.mockResolvedValue('new');
   mock.updateRecipe.mockResolvedValue(undefined);
   mock.saveRecipeReview.mockResolvedValue(undefined);
@@ -92,6 +98,59 @@ describe('Cookbook navigation and realtime detail', () => {
     act(() => mock.listener?.([{ ...baseRecipe, madeCount: 24, storyNote: 'New shared note', contributorName: 'Cami' }]));
     expect(within(dialog).getByText('New shared note')).toBeTruthy();
     expect(within(dialog).getByText('Cami')).toBeTruthy();
+  });
+});
+
+describe('responsive Kitchen Chat and Cooking Tips', () => {
+  const longTitle = 'Creamy White Chicken Chili (Stovetop or Slow Cooker) with Homemade Roasted Garlic';
+  const longMessage = 'https://example.com/' + 'longunbrokenword'.repeat(30);
+
+  it('constrains recipe tags and long chat text while keeping send and tag removal available', async () => {
+    mock.recipes = [{ ...baseRecipe, title: longTitle }];
+    mock.posts = [{
+      id: 'p1', author: 'LongFamilyName'.repeat(8), text: longMessage,
+      recipeId: 'r1', recipeTitle: longTitle, createdAt: 1,
+    }];
+    render(<App />);
+    fireEvent.click(screen.getByRole('button', { name: 'Kitchen Board (1)' }));
+    const chat = screen.getByRole('region', { name: 'Kitchen chat' });
+    const select = within(chat).getByRole('combobox', { name: 'Tag a recipe (optional)' }) as HTMLSelectElement;
+    expect(select.className).toContain('min-w-0');
+    expect(select.className).toContain('max-w-full');
+    expect(select.className).toContain('w-full');
+    expect(within(chat).getByText(longMessage).className).toContain('[overflow-wrap:anywhere]');
+    const recipeLink = within(chat).getByRole('button', { name: 'Recipe: ' + longTitle });
+    expect(recipeLink.className).toContain('max-w-full');
+    expect(within(recipeLink).getByText('Recipe: ' + longTitle).className).toContain('[overflow-wrap:anywhere]');
+    fireEvent.change(select, { target: { value: 'r1' } });
+    expect(within(chat).getByText('Tagged: ' + longTitle)).toBeTruthy();
+    fireEvent.click(within(chat).getByRole('button', { name: 'Remove recipe tag' }));
+    expect(select.value).toBe('');
+    fireEvent.change(select, { target: { value: 'r1' } });
+    fireEvent.change(within(chat).getByPlaceholderText('Type a message...'), { target: { value: 'Great recipe!' } });
+    fireEvent.click(within(chat).getByRole('button', { name: 'Send' }));
+    await waitFor(() => {
+      expect(mock.addDiscussionPost).toHaveBeenCalledWith(expect.objectContaining({
+        text: 'Great recipe!', recipeId: 'r1', recipeTitle: longTitle,
+      }));
+      expect(select.value).toBe('');
+    });
+  });
+
+  it('also bounds the linked-recipe dropdown and long text in Cooking Tips', () => {
+    mock.recipes = [{ ...baseRecipe, title: longTitle }];
+    mock.tips = [{ id: 'tip1', author: 'Family', text: longMessage, linkedRecipeId: 'r1', linkedRecipeTitle: longTitle, createdAt: 1 }];
+    render(<App />);
+    fireEvent.click(screen.getByRole('button', { name: 'Cooking Tips (1)' }));
+    const tips = screen.getByRole('region', { name: 'Cooking tips' });
+    const select = within(tips).getByRole('combobox', { name: 'Optional: link an alternative recipe' });
+    expect(select.className).toContain('max-w-full');
+    expect(select.className).toContain('min-w-0');
+    expect(within(tips).getByText(longMessage).parentElement?.className).toContain('[overflow-wrap:anywhere]');
+    const recipeLink = within(tips).getByRole('button', { name: 'Alternative Recipe: ' + longTitle });
+    expect(recipeLink.className).toContain('max-w-full');
+    fireEvent.click(recipeLink);
+    expect(screen.getByRole('dialog', { name: longTitle })).toBeTruthy();
   });
 });
 
