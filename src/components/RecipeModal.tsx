@@ -50,6 +50,7 @@ export const RecipeModal: React.FC<RecipeModalProps> = ({
  const [aiRawText, setAiRawText] = useState('');
  const [aiImageFile, setAiImageFile] = useState<File | null>(null);
  const [isGeneratingAi, setIsGeneratingAi] = useState(false);
+ const [showManualAi, setShowManualAi] = useState(false);
  const [aiJsonInput, setAiJsonInput] = useState('');
  const [aiCopied, setAiCopied] = useState(false);
 
@@ -86,7 +87,9 @@ export const RecipeModal: React.FC<RecipeModalProps> = ({
  setAiImageFile(null);
  setActiveTab('manual');
  } catch (err: any) {
- setError(err?.message || 'Could not extract recipe with AI.');
+ const msg = err?.message || 'Could not extract recipe with AI.';
+ setError(`${msg} Try the Manual AI option below (copy the prompt into ChatGPT/Claude/Gemini and paste the response back).`);
+ setShowManualAi(true);
  } finally {
  setIsGeneratingAi(false);
  }
@@ -561,13 +564,25 @@ Valid categories: "Dinners", "Baking & Desserts", "Soups & Salads", "Breakfast",
  {isGeneratingAi ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
  <span>{isGeneratingAi ? 'Reading Recipe...' : 'Generate Recipe with AI'}</span>
  </button>
+ <p className="text-xs text-[#07263c]/70">
+ Not working or out of free uses? Use the <strong>Manual AI</strong> option below instead.
+ </p>
  </div>
 
- <details className="p-4 rounded-xl bg-[#f8fafb] border border-[#d6d7d8]">
- <summary className="cursor-pointer text-xs font-bold uppercase tracking-wider text-[#07263c]/70">
- Or use external AI (Copy Prompt / Paste JSON)
+ <details
+ open={showManualAi}
+ onToggle={(e) => setShowManualAi((e.target as HTMLDetailsElement).open)}
+ className="p-4 rounded-xl bg-[#f8fafb] border border-[#d6d7d8]"
+ >
+ <summary className="cursor-pointer text-xs font-bold uppercase tracking-wider text-[#07263c]">
+ Manual AI Option (Use ChatGPT / Claude / Gemini)
  </summary>
  <div className="mt-3 space-y-3">
+ <ol className="text-xs text-[#07263c]/80 space-y-1 list-decimal list-inside">
+ <li>Click <strong>Copy AI Prompt</strong> below.</li>
+ <li>Open any AI chat (ChatGPT, Claude, Gemini), upload your recipe photo or paste your text, and paste the prompt.</li>
+ <li>Copy the AI&apos;s JSON response and paste it into the box below, then click <strong>Fill Recipe Form</strong>.</li>
+ </ol>
  <button
  type="button"
  onClick={handleCopyAiPrompt}
