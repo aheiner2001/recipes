@@ -45,6 +45,7 @@ export interface Recipe {
   sourceType: 'manual' | 'url' | 'photo_note';
   sourceUrl?: string;
   imageUrl?: string;
+  emoji?: string;
   storyNote?: string; // Author's note
   contributorName?: string; // e.g. "Aaron"
   tips?: RecipeTip[]; // Community tips & variations

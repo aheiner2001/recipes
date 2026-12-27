@@ -16,7 +16,7 @@ import {
  Copy
 } from 'lucide-react';
 import { uploadRecipePhoto } from '../services/imageService';
-import { createRecipe, updateRecipe, getSavedAuthorNames, saveAuthorName } from '../services/recipeService';
+import { createRecipe, updateRecipe, getSavedAuthorNames, saveAuthorName, FOOD_EMOJIS } from '../services/recipeService';
 import { fetchLinkPreview, parseUrlFallback, LinkPreviewData } from '../services/linkPreviewService';
 
 interface RecipeModalProps {
@@ -124,6 +124,7 @@ Valid categories: "Dinners", "Baking & Desserts", "Soups & Salads", "Breakfast",
  const savedAuthors = getSavedAuthorNames();
  const [contributorName, setContributorName] = useState(recipe?.contributorName || savedAuthors[0] || '');
  const [imageUrl, setImageUrl] = useState(recipe?.imageUrl || '');
+ const [emoji, setEmoji] = useState(recipe?.emoji || '');
  const [sourceUrl, setSourceUrl] = useState(recipe?.sourceUrl || '');
 
  // Ingredients and Instructions
@@ -255,6 +256,7 @@ Valid categories: "Dinners", "Baking & Desserts", "Soups & Salads", "Breakfast",
  category,
  sourceType: 'photo_note' as const,
  imageUrl: imageUrl.trim(),
+ ...(emoji ? { emoji } : {}),
  storyNote: storyNote.trim(),
  contributorName: contributorName.trim() || 'Anonymous',
  ingredients: ['See recipe card photo above.'],
@@ -297,6 +299,7 @@ Valid categories: "Dinners", "Baking & Desserts", "Soups & Salads", "Breakfast",
  sourceType: 'url' as const,
  sourceUrl: preview.url,
  imageUrl: imageUrl.trim() || preview.imageUrl || '',
+ ...(emoji ? { emoji } : {}),
  storyNote: storyNote.trim(),
  contributorName: contributorName.trim(),
  prepTime: prepTime.trim(),
@@ -361,6 +364,7 @@ Valid categories: "Dinners", "Baking & Desserts", "Soups & Salads", "Breakfast",
  sourceType: sourceUrl ? ('url' as const) : ('manual' as const),
  sourceUrl: sourceUrl.trim(),
  imageUrl: imageUrl.trim(),
+ ...(emoji ? { emoji } : {}),
  ingredients: finalIngredients,
  instructions: finalInstructions,
  };
@@ -710,6 +714,29 @@ Valid categories: "Dinners", "Baking & Desserts", "Soups & Salads", "Breakfast",
  ))}
  </div>
  )}
+
+ {/* Food Icon / Emoji Picker (optional, great when no photo) */}
+ <div className="space-y-1.5">
+ <label className="block text-xs font-bold uppercase tracking-wider text-[#07263c]">
+ Icon (optional if no photo)
+ </label>
+ <div className="flex flex-wrap gap-1.5">
+ {FOOD_EMOJIS.map((em) => (
+ <button
+ key={em}
+ type="button"
+ onClick={() => setEmoji(emoji === em ? '' : em)}
+ className={`w-9 h-9 rounded-xl border text-lg flex items-center justify-center transition-smooth ${
+ emoji === em
+ ? 'bg-[#07263c] border-[#07263c] scale-105'
+ : 'bg-[#f9f6f0] border-[#d6d7d8] hover:border-[#07263c]'
+ }`}
+ >
+ {em}
+ </button>
+ ))}
+ </div>
+ </div>
  </div>
  </div>
 

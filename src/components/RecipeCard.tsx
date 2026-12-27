@@ -1,5 +1,6 @@
 import React from 'react';
 import { Recipe } from '../types/recipe';
+import { getRecipeEmoji } from '../services/recipeService';
 import { Clock, Users, Heart, ExternalLink, Globe } from 'lucide-react';
 
 interface RecipeCardProps {
@@ -58,19 +59,14 @@ export const RecipeCard: React.FC<RecipeCardProps> = ({
  className="w-full h-full object-cover group-hover:scale-105 transition-smooth duration-300"
  loading="lazy"
  />
- ) : isLinkRecipe ? (
- <div className="w-full h-full flex flex-col items-center justify-center p-6 text-center bg-gradient-to-br from-[#ffffff] to-[#becfd7]/40">
- <Globe className="w-12 h-12 text-[#07263c] mb-2" />
- <span className="text-xs font-semibold text-[#07263c]">
- Website Bookmark
- </span>
- </div>
  ) : (
- <div className="w-full h-full flex flex-col items-center justify-center p-6 text-center bg-gradient-to-br from-[#ffffff] to-[#becfd7]/40">
- <span className="text-4xl mb-2 select-none">🍳</span>
+ <div className="w-full h-full flex flex-col items-center justify-center p-6 text-center bg-gradient-to-br from-[#f9f6f0] to-[#becfd7]/40">
+ <span className="text-5xl mb-1 select-none">{getRecipeEmoji(recipe)}</span>
+ {recipe.contributorName && (
  <span className="text-xs font-serif italic text-[#07263c]/70">
- {recipe.contributorName ? `Added by ${recipe.contributorName}` : 'Recipe'}
+ Shared by {recipe.contributorName}
  </span>
+ )}
  </div>
  )}
 

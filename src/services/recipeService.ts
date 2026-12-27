@@ -176,3 +176,29 @@ export const addCookingTip = (tip: Omit<CookingTip, 'id'>) => cookingTipService.
 
 export const getSavedAuthorNames = () => authorPreferences.getSavedNames();
 export const saveAuthorName = (name: string) => authorPreferences.saveName(name);
+
+export const FOOD_EMOJIS = ['🍳', '🍲', '🍗', '🥩', '🍝', '🌮', '🍕', '🥗', '🥪', '🥞', '🍪', '🍰', '🥧', '🍞', '🥤'];
+
+export function getRecipeEmoji(recipe: Pick<Recipe, 'emoji' | 'title' | 'category'>): string {
+  if (recipe.emoji) return recipe.emoji;
+  const t = (recipe.title || '').toLowerCase();
+  if (/pancake|waffle|syrup|bacon|egg|oat/.test(t)) return '🥞';
+  if (/soup|chili|stew|chowder|broth/.test(t)) return '🍲';
+  if (/salad|slaw/.test(t)) return '🥗';
+  if (/cookie|brownie|bar/.test(t)) return '🍪';
+  if (/cake|cupcake|frosting/.test(t)) return '🍰';
+  if (/pie|tart|cobbler/.test(t)) return '🥧';
+  if (/bread|roll|bun|muffin|biscuit/.test(t)) return '🍞';
+  if (/pasta|spaghetti|alfredo|lasagna|noodle|mac/.test(t)) return '🍝';
+  if (/taco|wrap|burrito|enchilada|quesadilla/.test(t)) return '🌮';
+  if (/pizza/.test(t)) return '🍕';
+  if (/sandwich|burger|sub|panini/.test(t)) return '🥪';
+  if (/chicken|turkey/.test(t)) return '🍗';
+  if (/beef|steak|roast|pork|rib/.test(t)) return '🥩';
+  switch (recipe.category) {
+    case 'Baking & Desserts': return '🍰';
+    case 'Soups & Salads': return '🍲';
+    case 'Breakfast': return '🥞';
+    default: return '🍳';
+  }
+}

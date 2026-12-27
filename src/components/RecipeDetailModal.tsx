@@ -17,7 +17,7 @@ import {
  MessageSquare,
  Plus
 } from 'lucide-react';
-import { toggleFavorite, updateRecipe, addRecipeTip, incrementMadeCount, getSavedAuthorNames, saveAuthorName, saveRecipeReview } from '../services/recipeService';
+import { toggleFavorite, updateRecipe, addRecipeTip, incrementMadeCount, getSavedAuthorNames, saveAuthorName, saveRecipeReview, getRecipeEmoji } from '../services/recipeService';
 
 interface RecipeDetailModalProps {
  recipe: Recipe;
@@ -260,10 +260,10 @@ export const RecipeDetailModal: React.FC<RecipeDetailModalProps> = ({
  />
  </div>
  ) : isLinkRecipe ? (
- <div className="md:col-span-5 rounded-xl overflow-hidden border border-[#d6d7d8] bg-gradient-to-br from-[#ffffff] to-[#becfd7]/40 aspect-[16/9] sm:aspect-[4/3] md:aspect-square flex flex-col items-center justify-center p-6 text-center">
- <Globe className="w-14 h-14 text-[#07263c] mb-2" />
- <span className="text-sm font-semibold text-[#07263c]">
- {recipe.contributorName || 'Website Bookmark'}
+ <div className="md:col-span-5 rounded-xl overflow-hidden border border-[#d6d7d8] bg-gradient-to-br from-[#f9f6f0] to-[#becfd7]/40 aspect-[16/9] sm:aspect-[4/3] md:aspect-square flex flex-col items-center justify-center p-6 text-center">
+ <span className="text-6xl mb-2 select-none">{getRecipeEmoji(recipe)}</span>
+ <span className="text-xs font-semibold text-[#07263c]/70">
+ Website Bookmark
  </span>
  </div>
  ) : null}
