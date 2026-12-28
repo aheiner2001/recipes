@@ -39,11 +39,17 @@ export function App() {
  // Modals state
  const [isAddEditModalOpen, setIsAddEditModalOpen] = useState(false);
  const [editingRecipe, setEditingRecipe] = useState<Recipe | null>(null);
+ const [editingMode, setEditingMode] = useState<'manual' | undefined>();
  const [viewingRecipe, setViewingRecipe] = useState<Recipe | null>(null);
+ const [pendingSavedRecipe, setPendingSavedRecipe] = useState<Recipe | null>(null);
  // Always resolve an open detail dialog against the current realtime snapshot.
  const liveViewingRecipe = viewingRecipe?.id
-   ? recipes.find((r) => r.id === viewingRecipe.id) ?? null
+   ? recipes.find((r) => r.id === viewingRecipe.id) ?? (pendingSavedRecipe?.id === viewingRecipe.id ? pendingSavedRecipe : null)
    : viewingRecipe;
+
+ useEffect(() => {
+   if (pendingSavedRecipe && recipes.some(r => r.id === pendingSavedRecipe.id)) setPendingSavedRecipe(null);
+ }, [recipes, pendingSavedRecipe]);
 
  // Kitchen Board state
  const [activeView, setActiveView] = useState<'recipes' | 'board' | 'tips'>('recipes');
@@ -129,9 +135,10 @@ export function App() {
  }, []);
 
  // Handle open editor
- const handleEditRecipe = (recipeToEdit: Recipe) => {
+ const handleEditRecipe = (recipeToEdit: Recipe, mode?: 'manual') => {
  setViewingRecipe(null);
  setEditingRecipe(recipeToEdit);
+ setEditingMode(mode);
  setIsAddEditModalOpen(true);
  };
 
@@ -180,6 +187,7 @@ export function App() {
  const openAddRecipe = () => {
    setMobileExpanded(false);
    setEditingRecipe(null);
+   setEditingMode(undefined);
    setIsAddEditModalOpen(true);
  };
 
@@ -635,12 +643,17 @@ export function App() {
  {isAddEditModalOpen && (
  <RecipeModal
  recipe={editingRecipe}
+ initialMode={editingMode}
  onClose={() => {
  setIsAddEditModalOpen(false);
  setEditingRecipe(null);
  }}
- onSaved={() => {
- // Updated via Firestore realtime onSnapshot automatically
+ onSaved={() => { /* Realtime subscription refreshes cookbook cards. */ }}
+ onViewSaved={(saved) => {
+   setPendingSavedRecipe(saved);
+   setViewingRecipe(saved);
+   setActiveView('recipes');
+   setMobileExpanded(false);
  }}
  />
  )}

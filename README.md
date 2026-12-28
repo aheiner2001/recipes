@@ -7,8 +7,9 @@ A family recipe web application built specifically for Mom & Dad Goodman to easi
 ## ✨ Features
 
 - **No Passwords or Logins**: Immediate open access designed for easy cooking and browsing on iPads, laptops, or mobile phones.
-- **📸 Add Photos & Recipe Cards**: Take a photo directly with a phone camera, upload a scanned index card, or paste an image URL. Built-in canvas compression keeps uploads ultra-fast and lightweight.
-- **🔗 Import from Website Links**: Paste any online recipe link (AllRecipes, NYT Cooking, food blogs) to automatically extract title, preview images, and ingredients via Schema.org/Recipe!
+- **📸 Photos & Recipe Cards**: Attach a meal photo and a separate readable recipe-card photo to the same recipe. Switching modes preserves written ingredients and directions.
+- **Review before saving**: Preview recipe details, then confirm the save. Unfinished forms are saved locally on the current device when browser storage is available; photo-only entries can be completed later.
+- **🔗 Website Bookmarks**: Save a recipe website with its title and preview image when available. The full recipe stays on the original website unless you add written details.
 - **💛 Family Memories & Stories**: Every recipe features dedicated space for notes like *"Grandma's recipe from 1978"* or holiday traditions.
 - **Meal Reviews**: Optionally rate ease, price, and time, and leave a note. Favorite recipes with the heart button.
 - **🥕 Interactive Kitchen Checklists**: Cross off ingredients as you measure them, and check off instruction steps as you cook.

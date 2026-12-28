@@ -1,5 +1,6 @@
 import React from 'react';
 import { Recipe } from '../types/recipe';
+import { recipeContent } from '../services/recipeContent';
 import { getRecipeEmoji } from '../services/recipeService';
 import { Clock, Users, Heart, ExternalLink, Globe } from 'lucide-react';
 
@@ -32,6 +33,9 @@ export const RecipeCard: React.FC<RecipeCardProps> = ({
  };
 
  const isLinkRecipe = recipe.sourceType === 'url' && !!recipe.sourceUrl;
+ const content = recipeContent(recipe);
+ const cover = recipe.imageUrl || recipe.recipeCardImageUrl;
+ const coverIsCard = !recipe.imageUrl || (recipe.sourceType === 'photo_note' && !recipe.recipeCardImageUrl);
 
  const handleCardClick = (e: React.MouseEvent) => {
  // Open detail modal which shows full preview and direct launch button
@@ -52,11 +56,11 @@ export const RecipeCard: React.FC<RecipeCardProps> = ({
  >
  {/* Recipe Photo / Fallback banner */}
  <div className="relative aspect-[16/9] sm:aspect-[4/3] w-full bg-[#becfd7]/30 overflow-hidden">
- {recipe.imageUrl ? (
+ {cover ? (
  <img
- src={recipe.imageUrl}
+ src={cover}
  alt={recipe.title}
- className={`w-full h-full ${recipe.sourceType === "photo_note" ? "object-contain bg-white" : "object-cover group-hover:scale-105 transition-smooth duration-300"}`}
+ className={`w-full h-full ${coverIsCard ? "object-contain bg-white" : "object-cover group-hover:scale-105 transition-smooth duration-300"}`}
  loading="lazy"
  />
  ) : (
@@ -117,6 +121,12 @@ export const RecipeCard: React.FC<RecipeCardProps> = ({
  </p>
  )}
  </div>
+
+ {!content.complete && (!isLinkRecipe || content.hasText) && (
+   <span className="self-start rounded-full px-2 py-1 text-xs font-semibold text-[#8b3b24] bg-[#f9f6f0] border border-[#c85a3a]/40">
+     {recipe.sourceType === 'photo_note' ? 'Photo only' : 'Missing recipe details'}
+   </span>
+ )}
 
  {/* Family Story snippet if available */}
  {recipe.storyNote && (

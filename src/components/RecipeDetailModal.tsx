@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Recipe, MealReview } from '../types/recipe';
+import { recipeContent } from '../services/recipeContent';
 import {
  X,
  Clock,
@@ -24,7 +25,7 @@ import { toggleFavorite, updateRecipe, addRecipeTip, getSavedAuthorNames, saveAu
 interface RecipeDetailModalProps {
  recipe: Recipe;
  onClose: () => void;
- onEdit: (recipe: Recipe) => void;
+ onEdit: (recipe: Recipe, mode?: 'manual') => void;
  onDelete: (id: string) => void;
  onDiscussRecipe?: (recipe: Recipe) => void;
 }
@@ -52,11 +53,11 @@ export const RecipeDetailModal: React.FC<RecipeDetailModalProps> = ({
   const tipRequestRef = useRef(false);
   const noteRequestRef = useRef(false);
   const reviewRequestRef = useRef(false);
-  const [showPhoto, setShowPhoto] = useState(false);
+  const [showPhoto, setShowPhoto] = useState<string | null>(null);
   const [zoomedPhoto, setZoomedPhoto] = useState(false);
 
   const closePhoto = () => {
-    setShowPhoto(false);
+    setShowPhoto(null);
     setZoomedPhoto(false);
   };
 
@@ -187,9 +188,11 @@ export const RecipeDetailModal: React.FC<RecipeDetailModalProps> = ({
 
  const isLinkRecipe = recipe.sourceType === 'url' && !!recipe.sourceUrl;
  const isPhotoRecipe = recipe.sourceType === 'photo_note';
- const hasWrittenRecipe = !isLinkRecipe && (!isPhotoRecipe ||
-   recipe.ingredients.some((item) => item !== 'See recipe card photo above.') ||
-   recipe.instructions.some((item) => item !== 'Follow the steps on the uploaded recipe card photo.'));
+ const content = recipeContent(recipe);
+ const cardImage = recipe.recipeCardImageUrl || (isPhotoRecipe ? recipe.imageUrl : '');
+ const mealImage = recipe.imageUrl && (!isPhotoRecipe || recipe.recipeCardImageUrl) ? recipe.imageUrl : '';
+ const hasWrittenRecipe = content.hasText;
+ const needsDetails = !content.complete && (!isLinkRecipe || content.hasText);
 
 
  return (
@@ -297,10 +300,10 @@ export const RecipeDetailModal: React.FC<RecipeDetailModalProps> = ({
  <div className="p-4 sm:p-8 overflow-y-auto overscroll-contain space-y-5 sm:space-y-8 flex-1 min-w-0 min-h-0">
  {/* Main recipe information; handwritten cards are never cropped. */}
  <div className={`grid grid-cols-1 md:grid-cols-12 gap-4 sm:gap-6 items-start`}>
-   {recipe.imageUrl && !isPhotoRecipe ? (
-     <button type="button" aria-label="Enlarge recipe photo" onClick={() => setShowPhoto(true)}
+   {mealImage ? (
+     <button type="button" aria-label="Enlarge recipe photo" onClick={() => setShowPhoto(mealImage)}
        className="md:col-span-5 rounded-xl overflow-hidden border border-[#d6d7d8] bg-white aspect-[16/9] sm:aspect-[4/3] relative">
-       <img src={recipe.imageUrl} alt={recipe.title} className="w-full h-full object-cover" />
+       <img src={mealImage} alt={recipe.title} className="w-full h-full object-cover" />
        <span className="absolute bottom-2 right-2 bg-white/95 rounded-lg p-2"><ZoomIn aria-hidden="true" className="w-5 h-5" /></span>
      </button>
    ) : isLinkRecipe && !recipe.imageUrl ? (
@@ -309,7 +312,7 @@ export const RecipeDetailModal: React.FC<RecipeDetailModalProps> = ({
        <span className="text-xs font-semibold text-[#07263c]/70">Website Bookmark</span>
      </div>
    ) : null}
-   <div className={`${!isPhotoRecipe && (recipe.imageUrl || isLinkRecipe) ? 'md:col-span-7' : 'md:col-span-12'} space-y-4 min-w-0`}>
+   <div className={`${(mealImage || isLinkRecipe) ? 'md:col-span-7' : 'md:col-span-12'} space-y-4 min-w-0`}>
      <div>
        <h1 id="recipe-detail-title" className="text-2xl sm:text-3xl lg:text-4xl font-serif font-bold text-[#07263c] tracking-tight leading-snug break-words">{recipe.title}</h1>
        <p className="text-sm text-[#07263c]/75 mt-1">Added by <strong>{recipe.contributorName || 'Anonymous'}</strong></p>
@@ -341,7 +344,7 @@ export const RecipeDetailModal: React.FC<RecipeDetailModalProps> = ({
  )}
 
  {/* Large Direct Click-To-Open Button for Website Links */}
- {isLinkRecipe && (
+ {recipe.sourceUrl && (
  <div className="pt-3">
  <a
  href={recipe.sourceUrl}
@@ -349,7 +352,7 @@ export const RecipeDetailModal: React.FC<RecipeDetailModalProps> = ({
  rel="noopener noreferrer"
  className="inline-flex items-center space-x-2.5 px-6 py-3.5 rounded-xl bg-[#07263c] hover:bg-[#0b3959] active:scale-95 text-white font-bold text-base hover: transition-smooth"
  >
- <span>Open Full Recipe</span>
+ <span>{isLinkRecipe ? 'Open Full Recipe' : 'Open Original Website'}</span>
  <ExternalLink className="w-5 h-5" />
  </a>
  <p className="text-xs text-[#07263c]/70 mt-2">
@@ -360,13 +363,20 @@ export const RecipeDetailModal: React.FC<RecipeDetailModalProps> = ({
  </div>
  </div>
 
- {isPhotoRecipe && recipe.imageUrl && (
-   <button type="button" aria-label="Enlarge recipe card" onClick={() => setShowPhoto(true)} className="w-full rounded-xl overflow-hidden border border-[#d6d7d8] bg-[#f9f6f0] flex flex-col items-center gap-2 p-2">
-     <img src={recipe.imageUrl} alt={`Full recipe card for ${recipe.title}`} className="w-full max-h-[70dvh] object-contain" />
+ {cardImage && (
+   <button type="button" aria-label="Enlarge recipe card" onClick={() => setShowPhoto(cardImage)} className="w-full rounded-xl overflow-hidden border border-[#d6d7d8] bg-[#f9f6f0] flex flex-col items-center gap-2 p-2">
+     <img src={cardImage} alt={`Full recipe card for ${recipe.title}`} className="w-full max-h-[70dvh] object-contain" />
      <span className="flex items-center gap-1.5 py-1.5 text-sm font-semibold"><ZoomIn aria-hidden="true" className="w-4 h-4" /> Enlarge recipe card</span>
    </button>
  )}
 
+ {needsDetails && (
+   <div className="p-3 sm:p-4 rounded-xl bg-[#f9f6f0] border border-[#c85a3a]/40 space-y-2">
+     <p className="font-semibold text-sm">{isPhotoRecipe ? 'Photo-only recipe' : 'Recipe details still need to be completed'}</p>
+     <p className="text-sm">{isPhotoRecipe ? 'This entry has a photo but no complete written ingredients and directions. If it is a picture of the finished dish, add the recipe details below.' : 'Some ingredients or directions are missing.'}</p>
+     <button type="button" onClick={() => onEdit(recipe, 'manual')} className="min-h-11 px-3 py-2 rounded-xl bg-[#07263c] text-white text-sm font-semibold">Edit &amp; complete recipe</button>
+   </div>
+ )}
  {/* Written cooking instructions come before community discussion. */}
  {hasWrittenRecipe && (
  <div className="grid grid-cols-1 md:grid-cols-12 gap-8 pt-4 border-t border-[#07263c]">
@@ -382,7 +392,8 @@ export const RecipeDetailModal: React.FC<RecipeDetailModalProps> = ({
  </div>
 
  <ul className="space-y-2.5">
- {recipe.ingredients.map((ing, idx) => {
+ {content.ingredients.length === 0 && <li className="text-sm text-[#07263c]/70">No written ingredients yet.</li>}
+ {content.ingredients.map((ing, idx) => {
  const isChecked = !!checkedIngredients[idx];
  return (
  <li key={idx}>
@@ -418,7 +429,8 @@ export const RecipeDetailModal: React.FC<RecipeDetailModalProps> = ({
  </div>
 
  <div className="space-y-4">
- {recipe.instructions.map((step, idx) => {
+ {content.instructions.length === 0 && <p className="text-sm text-[#07263c]/70">No written directions yet.</p>}
+ {content.instructions.map((step, idx) => {
  const isDone = !!checkedSteps[idx];
  return (
  <button
@@ -675,7 +687,7 @@ export const RecipeDetailModal: React.FC<RecipeDetailModalProps> = ({
 
  </div>
  </div>
- {showPhoto && recipe.imageUrl && (
+ {showPhoto && (
    <div role="dialog" aria-modal="true" aria-label="Enlarged recipe photo" className="fixed inset-0 z-[60] bg-[#07263c] flex flex-col">
      <div className="shrink-0 bg-[#07263c] text-white px-3 sm:px-6 py-3 flex items-center justify-between gap-2">
        <span className="font-semibold text-sm truncate">{recipe.title}</span>
@@ -687,7 +699,7 @@ export const RecipeDetailModal: React.FC<RecipeDetailModalProps> = ({
        </div>
      </div>
      <div className="flex-1 min-h-0 overflow-auto overscroll-contain bg-[#f9f6f0] p-3">
-       <img src={recipe.imageUrl} alt={`Enlarged photo of ${recipe.title}`} className={zoomedPhoto ? 'w-[200%] max-w-none h-auto' : 'w-full max-w-5xl h-auto mx-auto'} />
+       <img src={showPhoto} alt={`Enlarged photo of ${recipe.title}`} className={zoomedPhoto ? 'w-[200%] max-w-none h-auto' : 'w-full max-w-5xl h-auto mx-auto'} />
      </div>
    </div>
  )}

@@ -1,5 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Recipe } from '../types/recipe';
+import { recipeContent, recipeLines } from '../services/recipeContent';
+import { draftKey, readRecipeDraft, saveRecipeDraft, clearRecipeDraft, type RecipeDraft, type RecipeMode } from '../services/recipeDraft';
 import {
  X,
  Upload,
@@ -23,22 +25,39 @@ import { fetchLinkPreview, parseUrlFallback, LinkPreviewData } from '../services
 interface RecipeModalProps {
  recipe?: Recipe | null;
  onClose: () => void;
- onSaved: () => void;
+ onSaved: (saved: Recipe) => void;
+ onViewSaved?: (saved: Recipe) => void;
+ initialMode?: RecipeMode;
 }
 
 export const RecipeModal: React.FC<RecipeModalProps> = ({
  recipe,
  onClose,
  onSaved,
+ onViewSaved,
+ initialMode,
 }) => {
  const isEditing = !!recipe;
+ const storageKey = draftKey(recipe);
+ const [restoredDraft] = useState(() => readRecipeDraft(storageKey));
+ const [review, setReview] = useState<Omit<Recipe, 'id' | 'createdAt' | 'updatedAt'> | null>(null);
+ const [savedRecipe, setSavedRecipe] = useState<Recipe | null>(null);
+ const [cardConfirmed, setCardConfirmed] = useState(false);
+ const [draftStatus, setDraftStatus] = useState<'full' | 'text' | 'none' | null>(restoredDraft ? (restoredDraft.photoOmitted ? 'text' : 'full') : null);
+ const discardRef = useRef(false);
+ const bodyRef = useRef<HTMLDivElement>(null);
+ const scrollToTop = () => { if (bodyRef.current) bodyRef.current.scrollTop = 0; };
  const savingRef = useRef(false);
  const aiRequestRef = useRef(false);
  const photoUploadRef = useRef(false);
  const previewRequestRef = useRef(0);
- const requestedLinkRef = useRef(recipe?.sourceUrl ? parseUrlFallback(recipe.sourceUrl).url : '');
- const titleEditedRef = useRef(false);
- const closeModal = () => { if (!savingRef.current) onClose(); };
+ const requestedLinkRef = useRef(restoredDraft?.linkPreview?.url ?? (recipe?.sourceUrl ? parseUrlFallback(recipe.sourceUrl).url : ''));
+ const titleEditedRef = useRef(!!(restoredDraft?.title || recipe?.title));
+ const closeModal = () => {
+   if (savingRef.current || aiRequestRef.current || photoUploadRef.current) return;
+   if (!savedRecipe && draftStatus === 'none' && !window.confirm('Draft storage is unavailable. Close and lose these unsaved changes?')) return;
+   onClose();
+ };
 
  useEffect(() => {
    const previous = document.body.style.overflow;
@@ -48,30 +67,30 @@ export const RecipeModal: React.FC<RecipeModalProps> = ({
 
  useEffect(() => {
  const handleKeyDown = (e: KeyboardEvent) => {
- if (e.key === 'Escape' && !savingRef.current) onClose();
+ if (e.key === 'Escape') closeModal();
  };
  window.addEventListener('keydown', handleKeyDown);
  return () => window.removeEventListener('keydown', handleKeyDown);
- }, [onClose]);
+ }, [onClose, draftStatus, savedRecipe]);
 
  // Active tab: manual writing, link bookmark, write with AI, or quick photo
- const [activeTab, setActiveTab] = useState<'manual' | 'url' | 'ai' | 'photo'>(
- recipe?.sourceType === 'url' ? 'url' : recipe?.sourceType === 'photo_note' ? 'photo' : 'manual'
+ const [activeTab, setActiveTab] = useState<RecipeMode>(
+ initialMode ?? restoredDraft?.activeTab ?? (recipe?.sourceType === 'url' ? 'url' : recipe?.sourceType === 'photo_note' ? 'photo' : 'manual')
  );
 
  // Write with AI state
- const [aiRawText, setAiRawText] = useState('');
+ const [aiRawText, setAiRawText] = useState(restoredDraft?.aiRawText ?? '');
  const [aiImageFile, setAiImageFile] = useState<File | null>(null);
  const [isGeneratingAi, setIsGeneratingAi] = useState(false);
  const [isRetryingAi, setIsRetryingAi] = useState(false);
  const [showManualAi, setShowManualAi] = useState(false);
- const [aiJsonInput, setAiJsonInput] = useState('');
+ const [aiJsonInput, setAiJsonInput] = useState(restoredDraft?.aiJsonInput ?? '');
  const [aiCopied, setAiCopied] = useState(false);
- const [aiFilledNotice, setAiFilledNotice] = useState(false);
+ const [aiFilledNotice, setAiFilledNotice] = useState(restoredDraft?.aiFilledNotice ?? false);
 
  const applyAiRecipeData = (data: AiExtractedRecipe) => {
  if (data.title) setTitle(data.title);
- titleEditedRef.current = false;
+ titleEditedRef.current = true;
  if (data.subtitle) setSubtitle(String(data.subtitle));
  if (data.category) setCategory(data.category);
  if (data.prepTime) setPrepTime(String(data.prepTime));
@@ -105,10 +124,10 @@ export const RecipeModal: React.FC<RecipeModalProps> = ({
  onRetry: () => setIsRetryingAi(true),
  });
  applyAiRecipeData(data);
- setAiRawText('');
  setAiImageFile(null);
  setAiFilledNotice(true);
  setActiveTab('manual');
+ scrollToTop();
  } catch (err: any) {
  const msg = err?.message || 'Could not extract recipe with AI.';
  setError(`${msg} Try the Manual AI option below (copy the prompt into ChatGPT/Claude/Gemini and paste the response back).`);
@@ -151,18 +170,18 @@ Valid categories: "Dinners", "Baking & Desserts", "Soups & Salads", "Breakfast",
  .trim();
  const data = normalizeAiRecipe(JSON.parse(cleaned));
  applyAiRecipeData(data);
- setAiJsonInput('');
  setAiFilledNotice(true);
  setActiveTab('manual');
+ scrollToTop();
  } catch {
  setError('Could not read that JSON. Make sure you copied the full response from the AI.');
  }
  };
 
  // Link only mode state
- const [websiteLink, setWebsiteLink] = useState(recipe?.sourceUrl || '');
+ const [websiteLink, setWebsiteLink] = useState(restoredDraft?.websiteLink ?? recipe?.sourceUrl ?? '');
  const [linkPreview, setLinkPreview] = useState<LinkPreviewData | null>(
- recipe?.sourceUrl
+ restoredDraft?.linkPreview ?? (recipe?.sourceUrl
  ? {
  title: recipe.title,
  description: recipe.subtitle || '',
@@ -170,50 +189,78 @@ Valid categories: "Dinners", "Baking & Desserts", "Soups & Salads", "Breakfast",
  siteName: parseUrlFallback(recipe.sourceUrl).siteName,
  url: recipe.sourceUrl,
  }
- : null
+ : null)
  );
  const [isLoadingPreview, setIsLoadingPreview] = useState(false);
 
  // Form Fields
- const [title, setTitle] = useState(recipe?.title || '');
- const [subtitle, setSubtitle] = useState(recipe?.subtitle || '');
- const [category, setCategory] = useState<Recipe['category']>(recipe?.category || 'Dinners');
- const [prepTime, setPrepTime] = useState(recipe?.prepTime || '');
- const [cookTime, setCookTime] = useState(recipe?.cookTime || '');
- const [servings, setServings] = useState(recipe?.servings || '');
- const [storyNote, setStoryNote] = useState(recipe?.storyNote || '');
+ const [title, setTitle] = useState(restoredDraft?.title ?? recipe?.title ?? '');
+ const [subtitle, setSubtitle] = useState(restoredDraft?.subtitle ?? recipe?.subtitle ?? '');
+ const [category, setCategory] = useState<Recipe['category']>(restoredDraft?.category ?? recipe?.category ?? 'Dinners');
+ const [prepTime, setPrepTime] = useState(restoredDraft?.prepTime ?? recipe?.prepTime ?? '');
+ const [cookTime, setCookTime] = useState(restoredDraft?.cookTime ?? recipe?.cookTime ?? '');
+ const [servings, setServings] = useState(restoredDraft?.servings ?? recipe?.servings ?? '');
+ const [storyNote, setStoryNote] = useState(restoredDraft?.storyNote ?? recipe?.storyNote ?? '');
  const [savedAuthors] = useState(getSavedAuthorNames);
  // A blank or anonymous existing recipe should remain blank until the editor
  // explicitly chooses the contributor, not silently adopt this device's name.
  const [contributorName, setContributorName] = useState(
-   recipe ? (recipe.contributorName === 'Anonymous' ? '' : recipe.contributorName || '') : savedAuthors[0] || ''
+   restoredDraft?.contributorName ?? (recipe ? (recipe.contributorName === 'Anonymous' ? '' : recipe.contributorName || '') : savedAuthors[0] || '')
  );
- const [imageUrl, setImageUrl] = useState(recipe?.imageUrl || '');
- const [emoji, setEmoji] = useState(recipe?.emoji || '');
+ const [imageUrl, setImageUrl] = useState(restoredDraft?.photoOmitted ? recipe?.imageUrl || '' : restoredDraft?.imageUrl ?? recipe?.imageUrl ?? '');
+ const [recipeCardImageUrl, setRecipeCardImageUrl] = useState(restoredDraft?.photoOmitted ? recipe?.recipeCardImageUrl || '' : restoredDraft?.recipeCardImageUrl ?? recipe?.recipeCardImageUrl ?? '');
+ const [uploadTarget, setUploadTarget] = useState<'meal' | 'card' | null>(null);
+ const [emoji, setEmoji] = useState(restoredDraft?.emoji ?? recipe?.emoji ?? '');
 
  // Ingredients and Instructions
  const [ingredients, setIngredients] = useState<string[]>(
- recipe?.ingredients?.length ? recipe.ingredients : ['']
+ (restoredDraft?.ingredients ?? recipeLines(recipe?.ingredients)).length ? (restoredDraft?.ingredients ?? recipeLines(recipe?.ingredients)) : ['']
  );
  const [instructions, setInstructions] = useState<string[]>(
- recipe?.instructions?.length ? recipe.instructions : ['']
+ (restoredDraft?.instructions ?? recipeLines(recipe?.instructions)).length ? (restoredDraft?.instructions ?? recipeLines(recipe?.instructions)) : ['']
  );
 
  // Quick bulk text mode
  const [bulkIngredientsMode, setBulkIngredientsMode] = useState(false);
  const [bulkIngredientsText, setBulkIngredientsText] = useState(
- recipe?.ingredients?.join('\n') || ''
+ ingredients.join('\n')
  );
 
  const [bulkInstructionsMode, setBulkInstructionsMode] = useState(false);
  const [bulkInstructionsText, setBulkInstructionsText] = useState(
- recipe?.instructions?.join('\n') || ''
+ instructions.join('\n')
  );
 
  // Image upload & save status
  const [isUploadingImage, setIsUploadingImage] = useState(false);
  const [isSaving, setIsSaving] = useState(false);
  const [error, setError] = useState<string | null>(null);
+
+ const writtenIngredients = recipeLines(bulkIngredientsMode ? bulkIngredientsText.split('\n') : ingredients);
+ const writtenInstructions = recipeLines(bulkInstructionsMode ? bulkInstructionsText.split('\n') : instructions);
+ const hasWrittenText = writtenIngredients.length > 0 || writtenInstructions.length > 0;
+ const draft: RecipeDraft = {
+   baseUpdatedAt: recipe?.updatedAt, activeTab, title, subtitle, category, prepTime, cookTime, servings,
+   storyNote, contributorName, imageUrl, recipeCardImageUrl, emoji, websiteLink,
+   ingredients: bulkIngredientsMode ? bulkIngredientsText.split('\n') : ingredients,
+   instructions: bulkInstructionsMode ? bulkInstructionsText.split('\n') : instructions,
+   aiRawText, aiJsonInput, aiFilledNotice, linkPreview,
+ };
+ const draftFingerprint = JSON.stringify(draft);
+ const lastDraft = useRef(draftFingerprint);
+ useEffect(() => {
+   if (discardRef.current || savedRecipe || savingRef.current || lastDraft.current === draftFingerprint) return;
+   lastDraft.current = draftFingerprint;
+   setDraftStatus(saveRecipeDraft(storageKey, draft));
+ }, [draftFingerprint, savedRecipe, storageKey]);
+
+ const discardDraft = () => {
+   if (savingRef.current || photoUploadRef.current || aiRequestRef.current) return;
+   if (!window.confirm('Discard this unsaved draft? The cookbook will not be changed.')) return;
+   discardRef.current = true;
+   clearRecipeDraft(storageKey);
+   onClose();
+ };
 
  // Ignore duplicate paste/blur requests and stale responses from previous URLs.
  const handleLinkInputBlur = async (val: string) => {
@@ -231,8 +278,6 @@ Valid categories: "Dinners", "Baking & Desserts", "Soups & Salads", "Breakfast",
    const request = ++previewRequestRef.current;
    setLinkPreview(instant);
    if (!titleEditedRef.current) setTitle(instant.title);
-   setSubtitle(instant.description);
-   setImageUrl('');
    setIsLoadingPreview(true);
 
    try {
@@ -240,8 +285,6 @@ Valid categories: "Dinners", "Baking & Desserts", "Soups & Salads", "Breakfast",
      if (request !== previewRequestRef.current) return;
      setLinkPreview(rich);
      if (rich.title && !titleEditedRef.current) setTitle(rich.title);
-     if (rich.description) setSubtitle(rich.description);
-     if (rich.imageUrl) setImageUrl(rich.imageUrl);
    } catch {
      // The instant preview is still available.
    } finally {
@@ -258,8 +301,6 @@ Valid categories: "Dinners", "Baking & Desserts", "Soups & Salads", "Breakfast",
      setLinkPreview(null);
      setIsLoadingPreview(false);
      if (!titleEditedRef.current) setTitle('');
-     setSubtitle('');
-     setImageUrl('');
    }
  };
 
@@ -302,104 +343,129 @@ Valid categories: "Dinners", "Baking & Desserts", "Soups & Salads", "Breakfast",
  };
 
  // Handle Photo Upload
- const handlePhotoSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
+ const handlePhotoSelect = async (e: React.ChangeEvent<HTMLInputElement>, target: 'meal' | 'card') => {
  const file = e.target.files?.[0];
+ e.target.value = '';
  if (!file || photoUploadRef.current || savingRef.current) return;
  photoUploadRef.current = true;
 
  try {
  setIsUploadingImage(true);
+ setUploadTarget(target);
  setError(null);
  const url = await uploadRecipePhoto(file);
- setImageUrl(url);
+ if (target === 'card') {
+   setRecipeCardImageUrl(url);
+   setCardConfirmed(false);
+ } else {
+   setImageUrl(url);
+ }
  } catch (err: any) {
  console.error(err);
  setError('Could not process photo. Please try a different image.');
  } finally {
  photoUploadRef.current = false;
  setIsUploadingImage(false);
+ setUploadTarget(null);
  }
  };
 
- // All creation modes share exactly the same attribution and save guard.
- const handleSave = async (e: React.FormEvent) => {
+ // Review a frozen snapshot before any database write.
+ const handleReview = (e: React.FormEvent) => {
    e.preventDefault();
    if (savingRef.current || photoUploadRef.current || aiRequestRef.current || activeTab === 'ai') return;
-
+   setError(null);
    let link: LinkPreviewData | undefined;
-   let finalTitle = title.trim();
-   if (activeTab === 'url') {
-     if (!websiteLink.trim()) {
-       setError('Please paste a recipe website address.');
-       return;
-     }
+   if (websiteLink.trim()) {
      const fallback = parseUrlFallback(websiteLink);
      try {
-       const parsedUrl = new URL(fallback.url);
-       if (!['http:', 'https:'].includes(parsedUrl.protocol)) throw new Error('Invalid protocol');
+       const parsed = new URL(fallback.url);
+       if (!['http:', 'https:'].includes(parsed.protocol) || !parsed.hostname) throw new Error('Invalid address');
+       link = linkPreview?.url === fallback.url ? linkPreview : fallback;
      } catch {
-       setError('Please enter a valid website address.');
-       return;
+       if (activeTab === 'url') { setError('Please enter a valid recipe website address.'); scrollToTop(); return; }
      }
-     link = linkPreview?.url === fallback.url ? linkPreview : fallback;
-     finalTitle = finalTitle || link.title;
    }
-   if (!finalTitle) {
-     setError('Please enter a recipe title.');
-     return;
+   if (activeTab === 'url' && !link) {
+     setError('Please paste a recipe website address.'); scrollToTop(); return;
    }
-   if (activeTab === 'photo' && !imageUrl.trim()) {
-     setError('Please upload a photo of the recipe.');
-     return;
-   }
+   const finalTitle = title.trim() || (activeTab === 'url' ? link?.title : '') || '';
+   if (!finalTitle) { setError('Please enter a recipe title.'); scrollToTop(); return; }
 
-   const attribution = contributorName.trim();
-   const common = {
+   // Written text always wins over the upload tab. Never replace any entered
+   // ingredient or direction with a placeholder when the user adds a photo.
+   const complete = writtenIngredients.length > 0 && writtenInstructions.length > 0;
+   if ((activeTab === 'manual' || hasWrittenText) && !complete) {
+     setActiveTab('manual');
+     setError('Please add at least one ingredient and one direction before sharing a written recipe. If you only have a written card, use Upload Recipe Card. Your draft stays here.');
+     scrollToTop();
+     return;
+   }
+   const isSameLegacyPhoto = isEditing && recipe?.sourceType === 'photo_note' && !recipe.recipeCardImageUrl && !recipeCardImageUrl && !!imageUrl && recipe.imageUrl === imageUrl;
+   const isSameCard = isEditing && !!recipe?.recipeCardImageUrl && recipe.recipeCardImageUrl === recipeCardImageUrl;
+   if (activeTab === 'photo' && !recipeCardImageUrl.trim() && !isSameLegacyPhoto && !complete) {
+     setError('Please upload a photo of the written recipe card. A meal photo alone is not a recipe.');
+     scrollToTop(); return;
+   }
+   const sourceType: Recipe['sourceType'] = complete ? 'manual' : activeTab === 'url' ? 'url' : 'photo_note';
+   const photoOnly = sourceType === 'photo_note';
+   const linkOnly = sourceType === 'url';
+   if (photoOnly && !isSameLegacyPhoto && !isSameCard && !cardConfirmed) {
+     setError('Confirm the photo shows the written recipe, or use Write from Scratch to add ingredients and directions.');
+     scrollToTop();
+     return;
+   }
+   const candidate: Omit<Recipe, 'id' | 'createdAt' | 'updatedAt'> = {
      title: finalTitle,
-     subtitle: subtitle.trim() || link?.description || '',
-     category,
-     imageUrl: imageUrl.trim() || link?.imageUrl || '',
-     emoji,
-     storyNote: storyNote.trim(),
-     contributorName: attribution || 'Anonymous',
-     prepTime: prepTime.trim(),
-     cookTime: cookTime.trim(),
-     servings: servings.trim(),
+     subtitle: subtitle.trim() || (activeTab === 'url' ? link?.description : '') || '',
+     category, imageUrl: imageUrl.trim() || (activeTab === 'url' ? link?.imageUrl : '') || '',
+     recipeCardImageUrl: recipeCardImageUrl.trim(),
+     emoji, storyNote: storyNote.trim(), contributorName: contributorName.trim() || 'Anonymous',
+     prepTime: prepTime.trim(), cookTime: cookTime.trim(), servings: servings.trim(),
+     sourceType, sourceUrl: link ? link.url : '',
+     ingredients: complete ? writtenIngredients : photoOnly
+       ? ['See recipe card photo above.'] : ['Visit link to view full ingredients and measurements.'],
+     instructions: complete ? writtenInstructions : photoOnly
+       ? ['Follow the steps on the uploaded recipe card photo.'] : ['Click the link button to open the full recipe on the original website.'],
    };
-   const manualIngredients = (bulkIngredientsMode ? bulkIngredientsText.split('\n') : ingredients).map((s) => s.trim()).filter(Boolean);
-   const manualInstructions = (bulkInstructionsMode ? bulkInstructionsText.split('\n') : instructions).map((s) => s.trim()).filter(Boolean);
-   const recipeData: Omit<Recipe, 'id' | 'createdAt' | 'updatedAt'> =
-     activeTab === 'photo' ? {
-       ...common, sourceType: 'photo_note', sourceUrl: recipe?.sourceType === 'photo_note' ? recipe.sourceUrl || '' : '',
-       ingredients: recipe?.sourceType === 'photo_note' ? recipe.ingredients : ['See recipe card photo above.'],
-       instructions: recipe?.sourceType === 'photo_note' ? recipe.instructions : ['Follow the steps on the uploaded recipe card photo.'],
-     } : link ? {
-       ...common, sourceType: 'url', sourceUrl: link.url,
-       ingredients: recipe?.sourceType === 'url' ? recipe.ingredients : ['Visit link to view full ingredients and measurements.'],
-       instructions: recipe?.sourceType === 'url' ? recipe.instructions : ['Click the link button to open the full recipe on the original website.'],
-     } : {
-       ...common, sourceType: 'manual', sourceUrl: recipe?.sourceType === 'manual' ? recipe.sourceUrl || '' : '',
-       ingredients: manualIngredients.length ? manualIngredients : ['As desired'],
-       instructions: manualInstructions.length ? manualInstructions : ['Follow your favorite method or taste as you go!'],
-     };
-
-   savingRef.current = true;
+   if (linkOnly && !candidate.sourceUrl) return;
+   // A recipe can carry both embedded photos; leave room under the Firestore
+   // document limit for metadata, reviews, and other existing fields.
+   if (new Blob([JSON.stringify({ ...recipe, ...candidate })]).size > 950000) {
+     setError('These photos are too large together. Please replace one with a smaller photo; your recipe details are still saved in the draft.');
+     scrollToTop(); return;
+   }
    previewRequestRef.current++;
    setIsLoadingPreview(false);
+   setReview(candidate);
+   scrollToTop();
+ };
+
+ const confirmSave = async () => {
+   if (!review || savingRef.current || savedRecipe) return;
+   savingRef.current = true;
    setIsSaving(true);
    setError(null);
    try {
+     let id: string;
      if (isEditing && recipe?.id) {
-       await updateRecipe(recipe.id, recipeData);
+       id = recipe.id;
+       await updateRecipe(id, review);
      } else {
-       await createRecipe(recipeData);
+       id = await createRecipe(review);
      }
-     if (attribution && attribution.toLowerCase() !== 'anonymous') saveAuthorName(attribution);
-     onSaved();
-     onClose();
-   } catch (error) {
-     console.error('Could not save recipe:', error);
-     setError('Could not save recipe. Please check your internet connection and try again.');
+     const now = Date.now();
+     const saved: Recipe = { ...recipe, ...review, id, createdAt: recipe?.createdAt ?? now, updatedAt: now };
+     clearRecipeDraft(storageKey);
+     discardRef.current = true;
+     if (review.contributorName && review.contributorName.toLowerCase() !== 'anonymous') saveAuthorName(review.contributorName);
+     setSavedRecipe(saved);
+     onSaved(saved);
+     scrollToTop();
+   } catch (err) {
+     console.error('Could not save recipe:', err);
+     setError('Could not save recipe. The form is still here. Check your internet connection and try again.');
+     scrollToTop();
    } finally {
      savingRef.current = false;
      setIsSaving(false);
@@ -414,6 +480,7 @@ Valid categories: "Dinners", "Baking & Desserts", "Soups & Salads", "Breakfast",
    }
    setActiveTab(next);
    setError(null);
+   scrollToTop();
  };
 
  const renderContributorField = () => (
@@ -443,6 +510,32 @@ Valid categories: "Dinners", "Baking & Desserts", "Soups & Salads", "Breakfast",
    </div>
  );
 
+ const renderPhotoField = (target: 'meal' | 'card') => {
+   const card = target === 'card';
+   const url = card ? recipeCardImageUrl : imageUrl;
+   const existingLegacyPhoto = !card && recipe?.sourceType === 'photo_note' && !recipe.recipeCardImageUrl && imageUrl === recipe.imageUrl && !!imageUrl;
+   const label = card ? 'Written recipe card photo' : existingLegacyPhoto ? 'Existing photo / meal photo' : 'Meal photo';
+   return (
+     <div className="min-w-0 rounded-xl border border-[#d6d7d8] p-3 space-y-2">
+       <label className="block font-bold text-xs uppercase tracking-wider text-[#07263c]" htmlFor={`recipe-${target}-photo`}>{label}{card && activeTab === 'photo' && !hasWrittenText && !existingLegacyPhoto ? '' : ' (optional)'}</label>
+       <p className="text-xs text-[#07263c]/70">{card ? 'Photo of the written ingredients and directions.' : 'A picture of what the finished food looks like.'}</p>
+       {url && <img src={url} alt={card ? 'Recipe card' : 'Meal photo'} className="w-full max-h-44 object-contain border border-[#d6d7d8] rounded-xl bg-[#f9f6f0]" />}
+       <div className="flex flex-wrap items-center gap-2">
+         <label htmlFor={`recipe-${target}-photo`} className={`inline-flex gap-1.5 items-center px-3 min-h-11 rounded-xl border border-[#07263c]/40 text-sm font-semibold ${isUploadingImage || isSaving ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer bg-white'}`}>
+           {uploadTarget === target ? <Loader2 className="w-4 h-4 animate-spin" /> : <Upload className="w-4 h-4" />}
+           {uploadTarget === target ? 'Uploading...' : url ? 'Replace photo' : card ? 'Add recipe card photo' : 'Add meal photo'}
+         </label>
+         <input id={`recipe-${target}-photo`} aria-label={card ? 'Upload recipe card photo' : 'Upload meal photo'} type="file" accept="image/*" disabled={isUploadingImage || isSaving} onChange={e => handlePhotoSelect(e, target)} className="sr-only" />
+         {url && <button type="button" disabled={isUploadingImage || isSaving} onClick={() => { if (card) { setRecipeCardImageUrl(''); setCardConfirmed(false); } else setImageUrl(''); }} className="text-xs font-semibold underline text-[#8b3b24] min-h-11 px-1">Remove {card ? 'card' : 'meal'} photo</button>}
+       </div>
+       {existingLegacyPhoto && !recipeCardImageUrl && <button type="button" disabled={isUploadingImage || isSaving} onClick={() => { setRecipeCardImageUrl(imageUrl); setImageUrl(''); setCardConfirmed(false); }} className="text-xs font-semibold underline text-[#1b4332]">Use existing photo as the written recipe card</button>}
+     </div>
+   );
+ };
+ const renderPhotos = () => <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+   {activeTab === 'photo' && !hasWrittenText ? <>{renderPhotoField('card')}{renderPhotoField('meal')}</> : <>{renderPhotoField('meal')}{renderPhotoField('card')}</>}
+ </div>;
+
  const renderCategoryField = () => (
    <div className="space-y-1.5">
      <label htmlFor="recipe-category" className="block text-xs font-bold uppercase tracking-wider text-[#07263c]">Category</label>
@@ -469,22 +562,20 @@ Valid categories: "Dinners", "Baking & Desserts", "Soups & Salads", "Breakfast",
  </div>
  <div>
  <h2 id="recipe-editor-title" className="text-xl sm:text-2xl font-serif font-bold text-[#07263c]">
- {isEditing
+ {savedRecipe ? 'Recipe saved!' : review ? 'Review Recipe' : isEditing
  ? 'Edit Recipe'
  : activeTab === 'url'
  ? 'Link a Recipe from Website'
  : 'Add New Family Recipe'}
  </h2>
  <p className="text-xs sm:text-sm text-[#07263c]/70">
- {activeTab === 'url'
- ? 'Paste any link to bookmark it in the Goodman Cookbook with an instant preview'
- : 'Keep family traditions alive with photos, stories & kitchen tips'}
+ {savedRecipe ? 'Your cookbook has been updated.' : review ? 'Check that this looks right before saving.' : 'Add the recipe details and an optional photo.'}
  </p>
  </div>
  </div>
  <button
  onClick={closeModal}
- disabled={isSaving}
+ disabled={isSaving || isGeneratingAi || isUploadingImage}
  className="w-11 h-11 shrink-0 rounded-full flex items-center justify-center text-[#07263c]/50 hover:text-[#07263c] hover:bg-[#07263c]/20/50 transition-smooth"
  aria-label="Close"
  >
@@ -492,8 +583,20 @@ Valid categories: "Dinners", "Baking & Desserts", "Soups & Salads", "Breakfast",
  </button>
  </div>
 
- {/* Mode Selector Tabs */}
- {!isEditing && (
+ <div aria-label="Recipe progress" className="flex items-center justify-center gap-2 px-3 py-2.5 shrink-0 border-b border-[#d6d7d8] text-xs font-medium">
+   {(['Details', 'Review', 'Saved'] as const).map((step, i) => {
+     const current = savedRecipe ? 2 : review ? 1 : 0;
+     return <React.Fragment key={step}>{i > 0 && <span aria-hidden="true" className="h-px w-4 bg-[#d6d7d8]" />}
+       <span aria-current={current === i ? 'step' : undefined} className={`inline-flex items-center gap-1 ${current >= i ? 'text-[#1b4332] font-bold' : 'text-[#07263c]/60'}`}>
+         {current > i || savedRecipe ? <Check aria-hidden="true" className="w-4 h-4" /> : <span aria-hidden="true" className="w-5 h-5 rounded-full border border-current inline-flex items-center justify-center">{i + 1}</span>}
+         {step}
+       </span>
+     </React.Fragment>;
+   })}
+ </div>
+
+ {/* Mode Selector Tabs — edits can also be converted to written recipes. */}
+ {!review && !savedRecipe && (
  <div className="px-3 sm:px-6 pt-3 pb-2 bg-[#ffffff] border-b border-[#07263c]/50 grid grid-cols-2 sm:flex sm:flex-wrap gap-2 shrink-0">
  <button
  type="button"
@@ -552,16 +655,44 @@ Valid categories: "Dinners", "Baking & Desserts", "Soups & Salads", "Breakfast",
  }`}
  >
  <ImageIcon className="w-4 h-4" />
- <span>Quick Photo</span>
+ <span>Upload Recipe Card</span>
  </button>
  </div>
  )}
 
  {/* Modal Body */}
- <div className="p-4 sm:p-6 overflow-y-auto overscroll-contain space-y-5 flex-1 min-h-0">
+ <div ref={bodyRef} className="p-4 sm:p-6 overflow-y-auto overscroll-contain space-y-5 flex-1 min-h-0">
+ {savedRecipe ? (
+   <div role="status" className="space-y-3 text-center py-6">
+     <div className="mx-auto w-14 h-14 bg-[#1b4332] text-white rounded-full flex items-center justify-center"><Check className="w-8 h-8" /></div>
+     <h3 className="font-serif text-xl font-bold text-[#1b4332]">{isEditing ? 'Changes saved!' : 'Recipe added to the cookbook!'}</h3>
+     <p className="font-semibold break-words">{savedRecipe.title}</p>
+     <p className="text-sm">You can view or edit it anytime.</p>
+   </div>
+ ) : review ? (
+   <>
+     {error && <div role="alert" className="rounded-xl p-3 bg-red-50 border border-red-200 text-red-800 text-sm">{error}</div>}
+     <RecipeSaveReview recipe={review} />
+   </>
+ ) : (
+ <>
+ {draftStatus && (
+   <div className="flex items-start justify-between gap-2 px-3 py-2 rounded-xl bg-[#f9f6f0] text-xs">
+     <span>{draftStatus === 'full' ? (restoredDraft ? 'Draft restored • saved on this device' : 'Draft saved on this device') : draftStatus === 'text' ? 'Text draft saved. Your photo may need to be attached again.' : 'Draft storage unavailable. Keep this form open until you save.'}
+       {restoredDraft && recipe && restoredDraft.baseUpdatedAt !== recipe.updatedAt && <span className="block font-bold text-[#b0482a]">The cookbook recipe changed since this draft began. Review before saving.</span>}
+     </span>
+     <button type="button" onClick={discardDraft} disabled={isSaving || isGeneratingAi || isUploadingImage} className="shrink-0 font-semibold underline">Discard draft</button>
+   </div>
+ )}
+ {activeTab === 'photo' && (
+   <div className="p-3 rounded-xl border border-[#d6d7d8] bg-[#f9f6f0] text-sm space-y-2">
+     <p>{hasWrittenText ? 'Your written details are kept. The photo will be attached to the full recipe once the ingredients and directions are complete.' : 'Use this option for a photo of a written recipe card, not just a picture of the finished meal.'}</p>
+     <button type="button" onClick={() => changeTab('manual')} className="text-[#1b4332] font-bold underline">{hasWrittenText ? 'Continue editing written details' : isEditing ? 'Add ingredients & directions' : 'Write a recipe and attach a meal photo'}</button>
+   </div>
+ )}
  {aiFilledNotice && activeTab === 'manual' && (
- <div className="p-4 rounded-xl bg-[#1b4332]/10 border border-[#1b4332]/40 text-[#1b4332] text-sm font-medium flex items-center justify-between gap-2">
- <span>✨ <strong>Filled in by AI!</strong> Review the recipe below and click <strong>Add to Cookbook</strong> to save.</span>
+ <div className={`p-4 rounded-xl border text-sm font-medium flex items-start justify-between gap-2 ${writtenIngredients.length && writtenInstructions.length ? 'bg-[#1b4332]/10 border-[#1b4332]/40 text-[#1b4332]' : 'bg-[#f9f6f0] border-[#c85a3a]/40 text-[#8b3b24]'}`}>
+ <span>{writtenIngredients.length && writtenInstructions.length ? <><Check aria-hidden="true" className="inline w-4 h-4 mr-1" /><strong>AI filled in the recipe.</strong> Check the details, then tap <strong>Review Recipe</strong>.</> : <><strong>AI returned partial details.</strong> Add any missing ingredients and directions before reviewing.</>} Nothing is saved to the cookbook yet.</span>
  <button type="button" onClick={() => setAiFilledNotice(false)} className="text-xs font-bold hover:underline shrink-0">
  Dismiss
  </button>
@@ -624,6 +755,7 @@ Valid categories: "Dinners", "Baking & Desserts", "Soups & Salads", "Breakfast",
  {isGeneratingAi ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
  <span>{isRetryingAi ? 'Retrying AI once...' : isGeneratingAi ? 'Reading Recipe...' : 'Generate Recipe with AI'}</span>
  </button>
+ {aiImageFile && <p className="text-xs text-[#07263c]/70">If you leave before generating, you may need to select this input photo again.</p>}
  <p className="text-xs text-[#07263c]/70">
  Not working or out of free uses? Use the <strong>Manual AI</strong> option below instead.
  </p>
@@ -673,7 +805,7 @@ Valid categories: "Dinners", "Baking & Desserts", "Soups & Salads", "Breakfast",
  </details>
  </div>
  ) : activeTab === 'photo' ? (
- <form id="recipe-form" onSubmit={handleSave} className="space-y-5">
+ <form id="recipe-form" onSubmit={handleReview} className="space-y-5">
  <div className="space-y-1.5">
  <label htmlFor="photo-recipe-title" className="block text-xs font-bold uppercase tracking-wider text-[#07263c]">
  Recipe Title *
@@ -684,7 +816,7 @@ Valid categories: "Dinners", "Baking & Desserts", "Soups & Salads", "Breakfast",
  required
  placeholder="e.g. Grandma's Sugar Cookies"
  value={title}
- onChange={(e) => setTitle(e.target.value)}
+ onChange={(e) => { titleEditedRef.current = true; setTitle(e.target.value); }}
  className="w-full px-4 py-2.5 rounded-xl bg-white border border-[#d6d7d8] focus:outline-none focus:border-[#07263c] text-sm text-[#07263c]"
  />
  </div>
@@ -693,46 +825,20 @@ Valid categories: "Dinners", "Baking & Desserts", "Soups & Salads", "Breakfast",
  {renderCategoryField()}
  </div>
 
- <div className="space-y-1.5">
- <label className="block text-xs font-bold uppercase tracking-wider text-[#07263c]">
- Upload Photo of Recipe Card *
- </label>
- <div className="border-2 border-dashed border-[#d6d7d8] hover:border-[#07263c] rounded-xl p-6 text-center bg-[#f9f6f0] transition-smooth">
- {imageUrl ? (
- <div className="space-y-3">
- <img src={imageUrl} alt="Recipe card" className="max-h-56 mx-auto rounded-xl border border-[#d6d7d8]" />
- <button
- type="button"
- onClick={() => setImageUrl('')}
- className="text-xs font-semibold text-[#c85a3a] hover:underline"
- >
- Choose a different photo
- </button>
- </div>
- ) : (
- <label className="cursor-pointer flex flex-col items-center space-y-2">
- <Upload className="w-8 h-8 text-[#07263c]/60" />
- <span className="text-sm font-semibold text-[#07263c]">
- {isUploadingImage ? 'Uploading photo...' : 'Click to upload or take a photo'}
- </span>
- <input
- type="file"
- accept="image/*"
- disabled={isUploadingImage || isSaving}
- onChange={handlePhotoSelect}
- className="hidden"
- />
- </label>
+ {renderPhotos()}
+ {!hasWrittenText && recipeCardImageUrl && (!isEditing || recipe?.recipeCardImageUrl !== recipeCardImageUrl) && (
+   <label className="flex items-start gap-3 text-sm p-3 rounded-xl border border-[#07263c]/30">
+     <input type="checkbox" checked={cardConfirmed} onChange={e => setCardConfirmed(e.target.checked)} className="w-5 h-5 shrink-0 accent-[#1b4332]" />
+     <span>This photo contains the written ingredients and directions.</span>
+   </label>
  )}
- </div>
- </div>
  <div className="space-y-1.5">
    <label htmlFor="photo-recipe-note" className="block text-xs font-bold uppercase tracking-wider">Optional family note</label>
    <textarea id="photo-recipe-note" rows={2} value={storyNote} onChange={(e) => setStoryNote(e.target.value)} className="w-full px-3 py-2.5 rounded-xl border border-[#07263c] text-sm" />
  </div>
  </form>
  ) : activeTab === 'url' ? (
- <form id="recipe-form" onSubmit={handleSave} className="space-y-6">
+ <form id="recipe-form" onSubmit={handleReview} className="space-y-6">
  <div className="p-5 rounded-xl bg-[#07263c]/15/70 border border-[#07263c] space-y-3">
  <label className="block text-sm font-bold text-[#07263c] flex items-center space-x-2">
  <Globe className="w-4 h-4 text-[#07263c]" />
@@ -834,6 +940,8 @@ Valid categories: "Dinners", "Baking & Desserts", "Soups & Salads", "Breakfast",
  </div>
  )}
 
+ {renderPhotos()}
+
  {/* Food Icon / Emoji Picker (optional, great when no photo) */}
  <div className="space-y-1.5">
  <label className="block text-xs font-bold uppercase tracking-wider text-[#07263c]">
@@ -873,7 +981,7 @@ Valid categories: "Dinners", "Baking & Desserts", "Soups & Salads", "Breakfast",
  </form>
  ) : (
  /* TAB 2 & 3: MANUAL WRITING OR PHOTO ENTRY FORM */
- <form id="recipe-form" onSubmit={handleSave} className="space-y-6">
+ <form id="recipe-form" onSubmit={handleReview} className="space-y-6">
  {/* Title & Category */}
  <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
  <div className="md:col-span-2 space-y-1.5">
@@ -886,7 +994,7 @@ Valid categories: "Dinners", "Baking & Desserts", "Soups & Salads", "Breakfast",
  required
  placeholder="e.g. Mom's Famous Sunday Pot Roast"
  value={title}
- onChange={(e) => setTitle(e.target.value)}
+ onChange={(e) => { titleEditedRef.current = true; setTitle(e.target.value); }}
  className="w-full px-4 py-3 rounded-xl bg-white border border-[#07263c] focus:outline-none focus:ring-2 focus:ring-[#07263c] font-serif text-lg text-[#07263c] "
  />
  </div>
@@ -909,69 +1017,8 @@ Valid categories: "Dinners", "Baking & Desserts", "Soups & Salads", "Breakfast",
  />
  </div>
 
- {/* Photo Section */}
- <div className="p-5 rounded-xl bg-[#f8fafb]/90 border border-[#07263c]/90 space-y-3">
- <div className="flex items-center justify-between">
- <label className="text-xs font-bold uppercase tracking-wider text-[#07263c] flex items-center space-x-1.5">
- <ImageIcon className="w-4 h-4 text-[#07263c]" />
- <span>Recipe Photo / Handwritten Card</span>
- </label>
- {imageUrl && (
- <button
- type="button"
- onClick={() => setImageUrl('')}
- className="text-xs text-[#07263c] hover:text-[#07263c] font-medium flex items-center space-x-1"
- >
- <Trash2 className="w-3.5 h-3.5" />
- <span>Remove Photo</span>
- </button>
- )}
- </div>
-
- {imageUrl ? (
- <div className="relative rounded-xl overflow-hidden border border-[#07263c] aspect-video max-h-56 bg-[#ffffff] flex items-center justify-center">
- <img
- src={imageUrl}
- alt={title || 'Recipe preview'}
- className="w-full h-full object-cover"
- />
- <div className="absolute bottom-2 right-2 px-3 py-1 bg-[#07263c]/80 text-white rounded-xl text-xs backdrop-blur-sm">
- Photo attached
- </div>
- </div>
- ) : (
- <div className="border-2 border-dashed border-[#07263c] hover:border-[#07263c] rounded-xl p-6 text-center bg-white/60 transition-smooth">
- {isUploadingImage ? (
- <div className="flex flex-col items-center space-y-2 py-4">
- <Loader2 className="w-8 h-8 text-[#07263c] animate-spin" />
- <p className="text-sm font-medium text-[#07263c]/80">
- Processing photo for the cookbook...
- </p>
- </div>
- ) : (
- <label className="cursor-pointer flex flex-col items-center space-y-2">
- <div className="w-12 h-12 rounded-xl bg-[#07263c]/20 text-[#07263c] flex items-center justify-center ">
- <Upload className="w-6 h-6" />
- </div>
- <span className="text-sm font-semibold text-[#07263c]">
- Upload a photo of the dish or recipe card
- </span>
- <span className="text-xs text-[#07263c]/70">
- Tap to take a photo on your phone or choose from your album
- </span>
- <input
- type="file"
- accept="image/*"
- capture="environment"
- disabled={isUploadingImage || isSaving}
- onChange={handlePhotoSelect}
- className="hidden"
- />
- </label>
- )}
- </div>
- )}
- </div>
+ {/* Both photos are independent and optional for a full written recipe. */}
+ {renderPhotos()}
 
  {/* Cooking times and servings */}
  <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
@@ -1033,7 +1080,7 @@ Valid categories: "Dinners", "Baking & Desserts", "Soups & Salads", "Breakfast",
  <label className="text-sm font-bold uppercase tracking-wider text-[#07263c] flex items-center space-x-2">
  <span>🥕 Ingredients</span>
  <span className="text-xs font-normal text-[#07263c]/70">
- ({ingredients.filter(Boolean).length} items)
+ ({writtenIngredients.length} items)
  </span>
  </label>
  <button
@@ -1106,7 +1153,7 @@ Valid categories: "Dinners", "Baking & Desserts", "Soups & Salads", "Breakfast",
  <label className="text-sm font-bold uppercase tracking-wider text-[#07263c] flex items-center space-x-2">
  <span>🥣 Instructions & Directions</span>
  <span className="text-xs font-normal text-[#07263c]/70">
- ({instructions.filter(Boolean).length} steps)
+ ({writtenInstructions.length} steps)
  </span>
  </label>
  <button
@@ -1174,47 +1221,79 @@ Valid categories: "Dinners", "Baking & Desserts", "Soups & Salads", "Breakfast",
  </div>
  </form>
  )}
+  </>
+ )}
  </div>
 
  {/* Footer actions */}
- <div className="bg-[#f8fafb] px-4 sm:px-6 py-3 sm:py-4 border-t border-[#07263c] flex items-center justify-between gap-2 shrink-0 sticky bottom-0 z-10">
- <button
- type="button"
- onClick={closeModal}
- disabled={isSaving}
- className="px-5 py-2.5 rounded-xl border border-[#07263c] bg-white hover:bg-[#f8fafb] text-[#07263c] font-medium text-sm transition-smooth"
- >
- Cancel
- </button>
-
- {activeTab !== 'ai' && (
- <button
- type="submit"
- form="recipe-form"
- disabled={isSaving || isUploadingImage}
- className="px-3 sm:px-6 min-h-11 py-2.5 rounded-xl bg-[#07263c] hover:bg-[#0b3959] active:scale-95 text-white font-semibold text-sm flex items-center space-x-2 hover: transition-smooth disabled:opacity-50"
- >
- {isSaving ? (
- <>
- <Loader2 className="w-4 h-4 animate-spin" />
- <span>Saving to Cookbook...</span>
- </>
+ <div className="bg-[#f8fafb] px-4 sm:px-6 py-3 border-t border-[#07263c] flex items-center justify-between gap-2 shrink-0 sticky bottom-0 z-10">
+ {savedRecipe ? (
+   <>
+     <button type="button" onClick={closeModal} className="px-4 py-2.5 rounded-xl border border-[#07263c] bg-white text-sm font-semibold">Done</button>
+     {onViewSaved && <button type="button" onClick={() => { onClose(); onViewSaved(savedRecipe); }} className="px-4 py-2.5 rounded-xl bg-[#1b4332] text-white text-sm font-semibold">View Recipe</button>}
+   </>
+ ) : review ? (
+   <>
+     <button type="button" disabled={isSaving} onClick={() => { setReview(null); setError(null); scrollToTop(); }} className="px-3 py-2.5 rounded-xl border border-[#07263c] bg-white text-sm font-medium disabled:opacity-50">Back to Edit</button>
+     <button type="button" disabled={isSaving} onClick={confirmSave} className="px-4 min-h-11 py-2.5 rounded-xl bg-[#1b4332] text-white font-semibold text-sm inline-flex items-center gap-2 disabled:opacity-50">
+       {isSaving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />}
+       {isSaving ? 'Saving...' : isEditing ? 'Save Changes' : 'Add to Cookbook'}
+     </button>
+   </>
  ) : (
- <>
- <Check className="w-4 h-4" />
- <span>
- {isEditing
- ? 'Save Changes'
- : activeTab === 'url'
- ? 'Save Recipe Bookmark'
- : 'Add to Cookbook'}
- </span>
- </>
- )}
- </button>
+   <>
+     <button type="button" onClick={closeModal} disabled={isSaving || isUploadingImage || isGeneratingAi} className="px-3 py-2.5 rounded-xl border border-[#07263c] bg-white text-sm font-medium disabled:opacity-50">{draftStatus && draftStatus !== 'none' ? 'Close Draft' : 'Cancel'}</button>
+     {activeTab !== 'ai' && <button type="submit" form="recipe-form" disabled={isSaving || isUploadingImage || isLoadingPreview} className="px-4 min-h-11 py-2.5 rounded-xl bg-[#07263c] text-white font-semibold text-sm inline-flex items-center gap-2 disabled:opacity-50">
+       {isLoadingPreview ? 'Getting preview...' : 'Review Recipe'}
+     </button>}
+   </>
  )}
  </div>
  </div>
  </div>
  );
 };
+
+function RecipeSaveReview({ recipe }: { recipe: Omit<Recipe, 'id' | 'createdAt' | 'updatedAt'> }) {
+  const content = recipeContent(recipe);
+  return (
+    <div className="space-y-4 break-words">
+      <div className="flex flex-wrap items-start gap-3">
+        {recipe.imageUrl && <img src={recipe.imageUrl} alt="Meal photo preview" className="w-24 h-24 object-contain rounded-xl border border-[#d6d7d8] bg-[#f9f6f0] shrink-0" />}
+        <div className="flex-1 min-w-0">
+          <h3 className="font-serif text-xl font-bold">{recipe.title}</h3>
+          <p className="text-xs text-[#07263c]/70">{recipe.category} · Added by {recipe.contributorName}</p>
+          {recipe.subtitle && <p className="text-sm mt-1">{recipe.subtitle}</p>}
+          {(recipe.prepTime || recipe.cookTime || recipe.servings) && <p className="text-xs mt-2">{[recipe.prepTime && 'Prep: ' + recipe.prepTime, recipe.cookTime && 'Cook: ' + recipe.cookTime, recipe.servings && 'Servings: ' + recipe.servings].filter(Boolean).join(' · ')}</p>}
+        </div>
+      </div>
+      {recipe.recipeCardImageUrl && (
+        <div className="space-y-1.5">
+          <h4 className="font-semibold text-sm">Written recipe card</h4>
+          <img src={recipe.recipeCardImageUrl} alt="Written recipe card preview" className="w-full max-h-[60dvh] object-contain border border-[#d6d7d8] rounded-xl bg-[#f9f6f0]" />
+        </div>
+      )}
+      {content.complete ? (
+        <>
+          <p className="flex items-center gap-2 text-sm font-semibold text-[#1b4332]"><Check className="w-5 h-5 shrink-0" /> Ingredients and directions are included</p>
+          <section className="border-t border-[#d6d7d8] pt-3 space-y-2">
+            <h4 className="font-bold text-sm">Ingredients ({content.ingredients.length})</h4>
+            <ul className="list-disc pl-5 text-sm space-y-1">{content.ingredients.map((line, i) => <li key={i}>{line}</li>)}</ul>
+          </section>
+          <section className="border-t border-[#d6d7d8] pt-3 space-y-2">
+            <h4 className="font-bold text-sm">Directions ({content.instructions.length})</h4>
+            <ol className="list-decimal pl-5 text-sm space-y-1">{content.instructions.map((line, i) => <li key={i}>{line}</li>)}</ol>
+          </section>
+        </>
+      ) : recipe.sourceType === 'photo_note' ? (
+        <div className="p-3 rounded-xl border border-[#c85a3a]/50 bg-[#f9f6f0] text-sm">
+          <strong>Photo-only recipe</strong><p>No written ingredients or directions will be saved. Make sure the photo shows the actual recipe, not just the finished dish. Use Back to Edit to enter the recipe.</p>
+        </div>
+      ) : (
+        <p className="text-sm p-3 rounded-xl bg-[#f9f6f0]">Website bookmark: the complete recipe stays on the original website.</p>
+      )}
+      {recipe.sourceUrl && <a className="text-sm font-semibold underline break-all" href={recipe.sourceUrl} target="_blank" rel="noopener noreferrer">Original recipe website</a>}
+      {recipe.storyNote && <div className="border-t border-[#d6d7d8] pt-3"><h4 className="font-bold text-sm">Family note</h4><p className="text-sm whitespace-pre-wrap">{recipe.storyNote}</p></div>}
+    </div>
+  );
+}

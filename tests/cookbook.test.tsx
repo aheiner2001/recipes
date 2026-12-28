@@ -50,6 +50,7 @@ const detailProps = { onClose: vi.fn(), onEdit: vi.fn(), onDelete: vi.fn() };
 
 beforeEach(() => {
   vi.clearAllMocks();
+  localStorage.clear();
   mock.posts = [];
   mock.tips = [];
   mock.addDiscussionPost.mockResolvedValue('new-post');
@@ -158,7 +159,7 @@ describe('recipe creation and editing', () => {
   it('makes the same contributor field available in every creation mode', () => {
     render(<RecipeModal {...modalProps} />);
     fireEvent.change(screen.getByLabelText('Added by (optional)'), { target: { value: 'Cami' } });
-    for (const label of ['Link from Website', 'Write with AI', 'Quick Photo', 'Write from Scratch']) {
+    for (const label of ['Link from Website', 'Write with AI', 'Upload Recipe Card', 'Write from Scratch']) {
       fireEvent.click(screen.getByRole('button', { name: label }));
       expect((screen.getByLabelText('Added by (optional)') as HTMLInputElement).value).toBe('Cami');
     }
@@ -168,6 +169,8 @@ describe('recipe creation and editing', () => {
     render(<RecipeModal recipe={{ ...photoRecipe, storyNote: 'Keep this note' }} {...modalProps} />);
     expect((screen.getByLabelText('Added by (optional)') as HTMLInputElement).value).toBe('');
     fireEvent.change(screen.getByLabelText('Added by (optional)'), { target: { value: 'Kailyn' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Review Recipe' }));
+    expect(mock.updateRecipe).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
     await waitFor(() => expect(mock.updateRecipe).toHaveBeenCalledWith('r1', expect.objectContaining({
       title: 'Photo recipe', contributorName: 'Kailyn', imageUrl: photoRecipe.imageUrl,
@@ -180,25 +183,31 @@ describe('recipe creation and editing', () => {
     let resolveSave: (value: string) => void = () => {};
     mock.createRecipe.mockReturnValueOnce(new Promise<string>((resolve) => { resolveSave = resolve; }));
     const { container } = render(<RecipeModal {...modalProps} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Quick Photo' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Upload Recipe Card' }));
     fireEvent.change(screen.getByLabelText('Recipe Title *'), { target: { value: 'Pancakes' } });
     fireEvent.change(screen.getByLabelText('Added by (optional)'), { target: { value: 'Aaron' } });
-    fireEvent.change(container.querySelector('input[type=file]')!, {
+    fireEvent.change(screen.getByLabelText('Upload recipe card photo'), {
       target: { files: [new File(['test'], 'card.jpg', { type: 'image/jpeg' })] },
     });
     await waitFor(() => expect(screen.getByAltText('Recipe card')).toBeTruthy());
-    const form = container.querySelector('#recipe-form')!;
-    fireEvent.submit(form);
-    fireEvent.submit(form);
+    fireEvent.click(screen.getByRole('checkbox', { name: 'This photo contains the written ingredients and directions.' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Review Recipe' }));
+    expect(mock.createRecipe).not.toHaveBeenCalled();
+    const confirm = screen.getByRole('button', { name: 'Add to Cookbook' });
+    fireEvent.click(confirm);
+    fireEvent.click(confirm);
     expect(mock.createRecipe).toHaveBeenCalledTimes(1);
-    expect(mock.createRecipe).toHaveBeenCalledWith(expect.objectContaining({ sourceType: 'photo_note', contributorName: 'Aaron' }));
+    expect(mock.createRecipe).toHaveBeenCalledWith(expect.objectContaining({ sourceType: 'photo_note', contributorName: 'Aaron', recipeCardImageUrl: 'https://example.invalid/upload.jpg' }));
     await act(async () => resolveSave('new'));
+    expect(screen.getByRole('status').textContent).toContain('Recipe added to the cookbook!');
   });
 
   it('preserves a bookmarked recipe while editing its attribution', async () => {
-    const recipe: Recipe = { ...baseRecipe, sourceType: 'url', sourceUrl: 'https://example.com/pasta', imageUrl: 'https://example.com/pasta.jpg', subtitle: 'Custom title and image', contributorName: 'Old Name' };
+    const recipe: Recipe = { ...baseRecipe, sourceType: 'url', sourceUrl: 'https://example.com/pasta', ingredients: ['Visit link to view full ingredients and measurements.'], instructions: ['Click the link button to open the full recipe on the original website.'], imageUrl: 'https://example.com/pasta.jpg', subtitle: 'Custom title and image', contributorName: 'Old Name' };
     render(<RecipeModal recipe={recipe} {...modalProps} />);
     fireEvent.change(screen.getByLabelText('Added by (optional)'), { target: { value: 'New Name' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Review Recipe' }));
+    expect(mock.updateRecipe).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
     await waitFor(() => expect(mock.updateRecipe).toHaveBeenCalledWith('r1', expect.objectContaining({
       contributorName: 'New Name', title: recipe.title, imageUrl: recipe.imageUrl, subtitle: recipe.subtitle, sourceUrl: recipe.sourceUrl,
@@ -217,7 +226,176 @@ describe('recipe creation and editing', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Generate Recipe with AI' }));
     await waitFor(() => expect((screen.getByLabelText('Recipe Title *') as HTMLInputElement).value).toBe('AI Pancakes'));
     expect((screen.getByLabelText('Added by (optional)') as HTMLInputElement).value).toBe('Cami');
-    expect(screen.getByRole('button', { name: 'Add to Cookbook' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Review Recipe' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Review Recipe' }));
+    expect(screen.getByText('Ingredients and directions are included')).toBeTruthy();
+    expect(mock.createRecipe).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Add to Cookbook' }));
+    await waitFor(() => expect(mock.createRecipe).toHaveBeenCalledWith(expect.objectContaining({ ingredients: ['Flour'], instructions: ['Cook'], contributorName: 'Cami' })));
+  });
+});
+
+describe('data-loss prevention and recipe confirmation', () => {
+  const fillWritten = () => {
+    fireEvent.change(screen.getByLabelText('Recipe Title *'), { target: { value: 'My family recipe' } });
+    fireEvent.change(screen.getByPlaceholderText('e.g. 2 cups all-purpose flour'), { target: { value: '2 cups flour' } });
+    fireEvent.change(screen.getByPlaceholderText('Describe step 1...'), { target: { value: 'Mix and bake' } });
+  };
+
+  it('keeps ingredients AND directions when a user switches to Upload Recipe Card to attach a meal photo', async () => {
+    const { container } = render(<RecipeModal {...modalProps} />);
+    fillWritten();
+    fireEvent.click(screen.getByRole('button', { name: 'Upload Recipe Card' }));
+    fireEvent.change(screen.getByLabelText('Upload meal photo'), { target: { files: [new File(['photo'], 'meal.jpg', { type: 'image/jpeg' })] } });
+    await waitFor(() => expect(screen.getByAltText('Meal photo')).toBeTruthy());
+    fireEvent.click(screen.getByRole('button', { name: 'Review Recipe' }));
+    expect(screen.getByText('2 cups flour')).toBeTruthy();
+    expect(screen.getByText('Mix and bake')).toBeTruthy();
+    expect(mock.createRecipe).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Back to Edit' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Write from Scratch' }));
+    expect((screen.getByPlaceholderText('e.g. 2 cups all-purpose flour') as HTMLInputElement).value).toBe('2 cups flour');
+    fireEvent.click(screen.getByRole('button', { name: 'Review Recipe' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add to Cookbook' }));
+    await waitFor(() => expect(mock.createRecipe).toHaveBeenCalledWith(expect.objectContaining({
+      sourceType: 'manual', ingredients: ['2 cups flour'], instructions: ['Mix and bake'], imageUrl: 'https://example.invalid/upload.jpg',
+    })));
+  });
+
+  it('retains AI-generated recipe content after attaching a picture via the card tab', async () => {
+    vi.spyOn(aiRecipeExtractor, 'extractFromInput').mockResolvedValueOnce({ title: 'AI recipe', ingredients: ['1 egg'], instructions: ['Cook the egg'] });
+    const { container } = render(<RecipeModal {...modalProps} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Write with AI' }));
+    fireEvent.change(screen.getByLabelText('Recipe notes for AI'), { target: { value: 'Egg recipe' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Generate Recipe with AI' }));
+    await waitFor(() => expect(screen.getByLabelText('Recipe Title *')).toBeTruthy());
+    fireEvent.click(screen.getByRole('button', { name: 'Upload Recipe Card' }));
+    fireEvent.change(screen.getByLabelText('Upload meal photo'), { target: { files: [new File(['photo'], 'egg.jpg', { type: 'image/jpeg' })] } });
+    await waitFor(() => expect(screen.getByAltText('Meal photo')).toBeTruthy());
+    fireEvent.click(screen.getByRole('button', { name: 'Review Recipe' }));
+    expect(screen.getByText('1 egg')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Add to Cookbook' }));
+    await waitFor(() => expect(mock.createRecipe).toHaveBeenCalledWith(expect.objectContaining({ sourceType: 'manual', ingredients: ['1 egg'], instructions: ['Cook the egg'] })));
+  });
+
+  it('opens a legacy photo-only entry directly in the complete editor and preserves its original info', async () => {
+    const legacy = { ...photoRecipe, title: 'Family Pasta', contributorName: 'Anslie', cookTime: '35 min', subtitle: 'Family favorite', storyNote: 'Keep this note' };
+    mock.recipes = [legacy];
+    render(<App />);
+    fireEvent.click(screen.getByRole('button', { name: 'Family Pasta' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Edit & complete recipe' }));
+    expect((screen.getByLabelText('Recipe Title *') as HTMLInputElement).value).toBe('Family Pasta');
+    expect((screen.getByPlaceholderText('e.g. 2 cups all-purpose flour') as HTMLInputElement).value).toBe('');
+    expect((screen.getByPlaceholderText('Describe step 1...') as HTMLTextAreaElement).value).toBe('');
+    fireEvent.change(screen.getByPlaceholderText('e.g. 2 cups all-purpose flour'), { target: { value: 'Pasta' } });
+    fireEvent.change(screen.getByPlaceholderText('Describe step 1...'), { target: { value: 'Boil' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Review Recipe' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
+    await waitFor(() => expect(mock.updateRecipe).toHaveBeenCalledWith('r1', expect.objectContaining({
+      sourceType: 'manual', imageUrl: legacy.imageUrl, title: legacy.title, contributorName: 'Anslie',
+      cookTime: '35 min', subtitle: 'Family favorite', storyNote: 'Keep this note', ingredients: ['Pasta'], instructions: ['Boil'],
+    })));
+    expect(mock.createRecipe).not.toHaveBeenCalled();
+    expect(screen.getByText('Changes saved!')).toBeTruthy();
+  });
+
+  it('blocks incomplete written recipes rather than publishing made-up placeholder directions', () => {
+    render(<RecipeModal {...modalProps} />);
+    fireEvent.change(screen.getByLabelText('Recipe Title *'), { target: { value: 'Incomplete recipe' } });
+    fireEvent.change(screen.getByPlaceholderText('e.g. 2 cups all-purpose flour'), { target: { value: 'Flour' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Review Recipe' }));
+    expect(screen.getByRole('alert').textContent).toContain('at least one ingredient and one direction');
+    expect(mock.createRecipe).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: 'Add to Cookbook' })).toBeNull();
+  });
+
+  it('requires confirmation that a new photo-only upload contains a written recipe', async () => {
+    const { container } = render(<RecipeModal {...modalProps} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Upload Recipe Card' }));
+    fireEvent.change(screen.getByLabelText('Recipe Title *'), { target: { value: 'Dish only' } });
+    fireEvent.change(screen.getByLabelText('Upload meal photo'), { target: { files: [new File(['photo'], 'meal.jpg', { type: 'image/jpeg' })] } });
+    await waitFor(() => expect(screen.getByAltText('Meal photo')).toBeTruthy());
+    fireEvent.click(screen.getByRole('button', { name: 'Review Recipe' }));
+    expect(screen.getByRole('alert').textContent).toContain('A meal photo alone is not a recipe');
+    fireEvent.change(screen.getByLabelText('Upload recipe card photo'), { target: { files: [new File(['card'], 'card.jpg', { type: 'image/jpeg' })] } });
+    await waitFor(() => expect(screen.getByAltText('Recipe card')).toBeTruthy());
+    fireEvent.click(screen.getByRole('button', { name: 'Review Recipe' }));
+    expect(screen.getByRole('alert').textContent).toContain('Confirm the photo shows the written recipe');
+    expect(mock.createRecipe).not.toHaveBeenCalled();
+  });
+
+  it('stores a meal photo and a separate recipe card photo, retaining both across modes and in the draft', async () => {
+    mock.uploadRecipePhoto.mockResolvedValueOnce('https://example.invalid/dish.jpg').mockResolvedValueOnce('https://example.invalid/card.jpg');
+    const view = render(<RecipeModal {...modalProps} />);
+    fillWritten();
+    fireEvent.change(screen.getByLabelText('Upload meal photo'), { target: { files: [new File(['dish'], 'meal.jpg', { type: 'image/jpeg' })] } });
+    await waitFor(() => expect(screen.getByAltText('Meal photo').getAttribute('src')).toBe('https://example.invalid/dish.jpg'));
+    fireEvent.change(screen.getByLabelText('Upload recipe card photo'), { target: { files: [new File(['card'], 'card.jpg', { type: 'image/jpeg' })] } });
+    await waitFor(() => expect(screen.getByAltText('Recipe card').getAttribute('src')).toBe('https://example.invalid/card.jpg'));
+    view.unmount();
+    render(<RecipeModal {...modalProps} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Upload Recipe Card' }));
+    expect(screen.getByAltText('Meal photo').getAttribute('src')).toBe('https://example.invalid/dish.jpg');
+    expect(screen.getByAltText('Recipe card').getAttribute('src')).toBe('https://example.invalid/card.jpg');
+    fireEvent.click(screen.getByRole('button', { name: 'Review Recipe' }));
+    expect(screen.getByAltText('Meal photo preview').getAttribute('src')).toBe('https://example.invalid/dish.jpg');
+    expect(screen.getByAltText('Written recipe card preview').getAttribute('src')).toBe('https://example.invalid/card.jpg');
+    fireEvent.click(screen.getByRole('button', { name: 'Add to Cookbook' }));
+    await waitFor(() => expect(mock.createRecipe).toHaveBeenCalledWith(expect.objectContaining({
+      sourceType: 'manual', imageUrl: 'https://example.invalid/dish.jpg',
+      recipeCardImageUrl: 'https://example.invalid/card.jpg', ingredients: ['2 cups flour'], instructions: ['Mix and bake'],
+    })));
+  });
+
+  it('allows a readable recipe card and a separate meal photo even without typed text', async () => {
+    mock.uploadRecipePhoto.mockResolvedValueOnce('https://example.invalid/card.jpg').mockResolvedValueOnce('https://example.invalid/dish.jpg');
+    render(<RecipeModal {...modalProps} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Upload Recipe Card' }));
+    fireEvent.change(screen.getByLabelText('Recipe Title *'), { target: { value: 'Card recipe' } });
+    fireEvent.change(screen.getByLabelText('Upload recipe card photo'), { target: { files: [new File(['card'], 'card.jpg', { type: 'image/jpeg' })] } });
+    await waitFor(() => expect(screen.getByAltText('Recipe card')).toBeTruthy());
+    fireEvent.change(screen.getByLabelText('Upload meal photo'), { target: { files: [new File(['dish'], 'dish.jpg', { type: 'image/jpeg' })] } });
+    await waitFor(() => expect(screen.getByAltText('Meal photo')).toBeTruthy());
+    fireEvent.click(screen.getByRole('checkbox', { name: 'This photo contains the written ingredients and directions.' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Review Recipe' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add to Cookbook' }));
+    await waitFor(() => expect(mock.createRecipe).toHaveBeenCalledWith(expect.objectContaining({
+      sourceType: 'photo_note', imageUrl: 'https://example.invalid/dish.jpg', recipeCardImageUrl: 'https://example.invalid/card.jpg',
+    })));
+  });
+
+  it('restores an unfinished draft with bulk ingredients and clears it only after confirmed saving', async () => {
+    const view = render(<RecipeModal {...modalProps} />);
+    fillWritten();
+    fireEvent.click(screen.getByRole('button', { name: /Paste entire list at once/ }));
+    fireEvent.change(screen.getByPlaceholderText(/2 cups flour/), { target: { value: 'Flour\nSugar' } });
+    view.unmount();
+    render(<RecipeModal {...modalProps} />);
+    expect(screen.getByText(/Draft restored/)).toBeTruthy();
+    expect(screen.getByDisplayValue('Flour')).toBeTruthy();
+    expect(screen.getByDisplayValue('Sugar')).toBeTruthy();
+    expect(screen.getByDisplayValue('Mix and bake')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Review Recipe' }));
+    expect(localStorage.getItem('cookbook_recipe_draft_v1:new')).not.toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Add to Cookbook' }));
+    await waitFor(() => expect(screen.getByText('Recipe added to the cookbook!')).toBeTruthy());
+    expect(localStorage.getItem('cookbook_recipe_draft_v1:new')).toBeNull();
+  });
+
+  it('keeps the review and draft on a failed save and shows success only after a retry succeeds', async () => {
+    mock.createRecipe.mockRejectedValueOnce(new Error('Network failure'));
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    render(<RecipeModal {...modalProps} />);
+    fillWritten();
+    fireEvent.click(screen.getByRole('button', { name: 'Review Recipe' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add to Cookbook' }));
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('Could not save recipe'));
+    expect(screen.queryByText('Recipe added to the cookbook!')).toBeNull();
+    expect(localStorage.getItem('cookbook_recipe_draft_v1:new')).not.toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Add to Cookbook' }));
+    await waitFor(() => expect(screen.getByText('Recipe added to the cookbook!')).toBeTruthy());
+    expect(mock.createRecipe).toHaveBeenCalledTimes(2);
+    errorSpy.mockRestore();
   });
 });
 
@@ -252,6 +430,16 @@ describe('recipe detail interactions', () => {
     fireEvent.keyDown(window, { key: 'Escape' });
     expect(screen.queryByRole('dialog', { name: 'Enlarged recipe photo' })).toBeNull();
     expect(detailProps.onClose).not.toHaveBeenCalled();
+  });
+
+  it('displays and zooms both distinct photo types independently', () => {
+    const twoPhotos = { ...baseRecipe, imageUrl: 'https://example.invalid/dish.jpg', recipeCardImageUrl: 'https://example.invalid/card.jpg' };
+    render(<RecipeDetailModal recipe={twoPhotos} {...detailProps} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Enlarge recipe photo' }));
+    expect(screen.getByAltText('Enlarged photo of Family Soup').getAttribute('src')).toBe(twoPhotos.imageUrl);
+    fireEvent.click(screen.getByRole('button', { name: 'Close enlarged recipe photo' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Enlarge recipe card' }));
+    expect(screen.getByAltText('Enlarged photo of Family Soup').getAttribute('src')).toBe(twoPhotos.recipeCardImageUrl);
   });
 
   it('puts cooking instructions before community discussion', () => {

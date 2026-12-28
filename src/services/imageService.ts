@@ -56,7 +56,7 @@ export async function compressImage(
 
 /**
  * Uploads an image either to Firebase Storage if active,
- * or safely falls back to compressed Base64 data URL so it never fails.
+ * or falls back to a size-bounded compressed Base64 data URL.
  */
 export async function uploadRecipePhoto(file: File): Promise<string> {
   const compressedDataUrl = await compressImage(file, 1200, 1200, 0.8);
@@ -72,6 +72,11 @@ export async function uploadRecipePhoto(file: File): Promise<string> {
     return downloadUrl;
   } catch (err) {
     console.warn('Storage bucket upload not available; storing high-quality compressed image in Firestore directly.', err);
-    return compressedDataUrl;
+    if (compressedDataUrl.length <= 390000) return compressedDataUrl;
+    for (const [maxSide, quality] of [[1200, 0.72], [1200, 0.6], [1000, 0.58], [800, 0.55]]) {
+      const smaller = await compressImage(file, maxSide, maxSide, quality);
+      if (smaller.length <= 390000) return smaller;
+    }
+    throw new Error('Photo is too large to store. Try a smaller image.');
   }
 }

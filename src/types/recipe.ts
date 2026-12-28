@@ -44,7 +44,8 @@ export interface Recipe {
   servings?: string;
   sourceType: 'manual' | 'url' | 'photo_note';
   sourceUrl?: string;
-  imageUrl?: string;
+  imageUrl?: string; // Finished dish or legacy photo-only image.
+  recipeCardImageUrl?: string; // Separate, readable photo of the written recipe.
   emoji?: string;
   storyNote?: string; // Author's note
   contributorName?: string; // e.g. "Aaron"
